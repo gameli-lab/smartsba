@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import ExcelJS, { type DataValidation } from 'exceljs'
 import { requireSchoolAdmin } from '@/lib/auth-guards'
 import { createServerComponentClient, createAdminSupabaseClient } from '@/lib/supabase'
 import { logAssumptionAwareAudit } from '@/lib/audit'
@@ -424,21 +425,34 @@ async function buildTemplateWorkbook() {
     { header: 'Hire Date (YYYY-MM-DD)', key: 'hire_date', width: 24 },
   ]
 
-  sheet.addRow({
-    full_name: 'Jane Doe',
-    email: 'jane.doe@example.com',
-    staff_id: 'TCH-001',
-    phone: '+233201234567',
-    gender: 'Female',
-    date_of_birth: '1990-05-12',
-    address: '123 Main St, Accra',
-    specialization: 'Mathematics',
-    qualification: 'B.Ed',
-    hire_date: '2022-09-01',
-  })
-
   sheet.getRow(1).font = { bold: true }
   sheet.getRow(1).alignment = { vertical: 'middle', horizontal: 'center' }
+  sheet.getColumn(6).numFmt = 'yyyy-mm-dd'
+  sheet.getColumn(10).numFmt = 'yyyy-mm-dd'
+  const genderValidation: DataValidation = {
+    type: 'list',
+    allowBlank: true,
+    formulae: ['"Male,Female"'],
+    showErrorMessage: true,
+    errorTitle: 'Invalid gender',
+    error: 'Choose Male or Female.',
+  }
+  for (let row = 2; row <= 1000; row += 1) {
+    sheet.getCell(row, 5).dataValidation = genderValidation
+  }
+
+  const instructions = workbook.addWorksheet('Instructions')
+  instructions.addRows([
+    ['Teacher import instructions'],
+    ['Required columns: Full Name, Email, Staff ID.'],
+    ['Optional columns: Phone, Gender, Date of Birth, Address, Specialization, Qualification, Hire Date.'],
+    ['Enter one teacher per row below the headers. The template contains no sample records.'],
+    ['Email must be valid. Staff ID must be unique within your school; email must not already belong to an account.'],
+    ['School ID, user ID, role, account status, and active status are assigned by the system.'],
+    ['Gender must be Male or Female. Dates should use YYYY-MM-DD.'],
+  ])
+  instructions.getColumn(1).width = 110
+  instructions.getRow(1).font = { bold: true, size: 14 }
 
   return workbook
 }
@@ -446,7 +460,7 @@ async function buildTemplateWorkbook() {
 export async function getTeachersTemplate() {
   const workbook = await buildTemplateWorkbook()
   const buffer = await workbook.xlsx.writeBuffer()
-  const base64 = Buffer.from(buffer as ArrayBuffer).toString('base64')
+  const base64 = Buffer.from(buffer).toString('base64')
 
   return {
     success: true,
@@ -478,7 +492,7 @@ export async function importTeachers(formData: FormData): Promise<{ success: boo
 
     const buffer = Buffer.from(new Uint8Array(await file.arrayBuffer()))
     const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(buffer)
+    await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0])
     const sheet = workbook.worksheets[0]
 
     if (!sheet) {

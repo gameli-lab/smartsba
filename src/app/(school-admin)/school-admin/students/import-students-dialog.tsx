@@ -24,7 +24,7 @@ interface ImportFailure {
 }
 
 interface Props {
-  classes: Class[] // kept for API symmetry; currently unused
+  classes: Class[]
 }
 
 interface PreviewRow {
@@ -37,7 +37,7 @@ interface PreviewRow {
   admission_date: string
 }
 
-export function ImportStudentsDialog({}: Props) {
+export function ImportStudentsDialog({ classes }: Props) {
   const [open, setOpen] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [isDownloading, setIsDownloading] = useState(false)
@@ -59,7 +59,7 @@ export function ImportStudentsDialog({}: Props) {
   const handleDownloadTemplate = async () => {
     try {
       setIsDownloading(true)
-      const result = await getStudentsTemplate()
+      const result = await getStudentsTemplate(classes.map(({ name, stream }) => ({ name, stream })))
       if (!result.success || !result.base64) {
         setError('Failed to generate template')
         return
@@ -202,9 +202,12 @@ export function ImportStudentsDialog({}: Props) {
 
           <div className="rounded-lg border bg-muted/30 p-3 text-sm text-gray-700 space-y-1">
             <p className="font-medium">Required columns (Row 1 headers):</p>
-            <p>• Full Name*, Email*, Admission Number*, Class Name*, Gender*, Date of Birth*, Admission Date*</p>
-            <p>• Roll Number, Phone, Address, Guardian Name/Phone/Email</p>
-            <p className="text-xs text-gray-500">Class names must exactly match existing class names in your school.</p>
+            <p>• Full Name*, Admission Number*, Class Name*, Gender*, Date of Birth*, Admission Date*</p>
+            <p>• Email, Roll Number, Phone, Address, Guardian Name/Phone/Email are optional.</p>
+            <p className="text-xs text-gray-500">
+              Blank email receives an internal placeholder. Copy class names, including streams, from the Available Classes sheet.
+              Guardian details in bulk import are saved as contact information and do not create or link parent accounts.
+            </p>
           </div>
 
           <form onSubmit={handleImport} className="space-y-4">

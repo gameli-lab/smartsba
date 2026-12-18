@@ -1,10 +1,11 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import ExcelJS from 'exceljs'
+import ExcelJS, { type DataValidation } from 'exceljs'
 import { requireSchoolAdmin } from '@/lib/auth-guards'
 import { createServerComponentClient, createAdminSupabaseClient } from '@/lib/supabase'
 import logAudit, { logAssumptionAwareAudit } from '@/lib/audit'
+import { createClassImportLookup, formatClassImportName, normalizeClassNameKey } from '@/lib/class-import'
 import type { Student } from '@/types'
 
 interface CreateStudentInput {
@@ -92,10 +93,6 @@ function validateEmail(email: string) {
 function normalizePhone(value?: string | null) {
   if (!value) return null
   return value.replace(/[^0-9+]/g, '')
-}
-
-function normalizeClassNameKey(value: string) {
-  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '')
 }
 
 type ParentResolutionResult =
@@ -258,7 +255,7 @@ async function resolveGuardianParentForStudent(params: {
   }
 }
 
-async function buildTemplateWorkbook() {
+async function buildTemplateWorkbook(classNames: string[]) {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet('Students')
 
@@ -278,46 +275,65 @@ async function buildTemplateWorkbook() {
     { header: 'Guardian Email', key: 'guardian_email', width: 24 },
   ]
 
-  sheet.addRow({
-    full_name: 'Ama Mensah',
-    email: 'ama.mensah@example.com',
-    admission_number: 'ADM-001',
-    class_name: 'JHS 1A',
-    gender: 'Female',
-    date_of_birth: '2012-03-14',
-    admission_date: '2024-09-01',
-    roll_number: '01',
-    phone: '+233201234567',
-    address: 'Accra, Ghana',
-    guardian_name: 'Kofi Mensah',
-    guardian_phone: '+233201111111',
-    guardian_email: 'kofi.mensah@example.com',
-  })
-
-  sheet.addRow({
-    full_name: 'Kwame Owusu',
-    email: '',
-    admission_number: 'ADM-002',
-    class_name: 'JHS 1B',
-    gender: 'Male',
-    date_of_birth: '2012-05-20',
-    admission_date: '2024-09-01',
-    roll_number: '02',
-    phone: '+233209876543',
-    address: 'Kumasi, Ghana',
-    guardian_name: 'Akosua Owusu',
-    guardian_phone: '+233209111111',
-    guardian_email: 'akosua@example.com',
-  })
-
   sheet.getRow(1).font = { bold: true }
   sheet.getRow(1).alignment = { vertical: 'middle', horizontal: 'center' }
+  sheet.getColumn(6).numFmt = 'yyyy-mm-dd'
+  sheet.getColumn(7).numFmt = 'yyyy-mm-dd'
+  const genderValidation: DataValidation = {
+    type: 'list',
+    allowBlank: false,
+    formulae: ['"Male,Female"'],
+    showErrorMessage: true,
+    errorTitle: 'Invalid gender',
+    error: 'Choose Male or Female.',
+  }
+  for (let row = 2; row <= 1000; row += 1) {
+    sheet.getCell(row, 5).dataValidation = genderValidation
+  }
+
+  const instructions = workbook.addWorksheet('Instructions')
+  instructions.addRows([
+    ['Student import instructions'],
+    ['Required columns: Full Name, Admission Number, Class Name, Gender, Date of Birth, Admission Date.'],
+    ['Email is optional for bulk import. If blank, the system creates student.<Admission Number>@school.local as the account email.'],
+    ['Optional columns: Email, Roll Number, Phone, Address, Guardian Name, Guardian Phone, Guardian Email.'],
+    ['Enter one student per row below the headers. The template contains no sample records.'],
+    ['Admission Number must be unique within your school. Use a valid class name from the Available Classes sheet.'],
+    ['Gender must be Male or Female. Dates should use YYYY-MM-DD.'],
+    ['Guardian columns are stored as contact information by bulk import; they do not create or link a parent account.'],
+    ['School ID, user ID, role, account status, and active status are assigned by the system.'],
+  ])
+  instructions.getColumn(1).width = 120
+  instructions.getRow(1).font = { bold: true, size: 14 }
+
+  const classesSheet = workbook.addWorksheet('Available Classes')
+  classesSheet.columns = [{ header: 'Class Name (copy into Class Name column)', key: 'class_name', width: 42 }]
+  classesSheet.getRow(1).font = { bold: true }
+  classesSheet.addRows(classNames.map((class_name) => ({ class_name })))
+  if (classNames.length > 0) {
+    const lastClassRow = classNames.length + 1
+    workbook.definedNames.add(`'Available Classes'!$A$2:$A$${lastClassRow}`, 'SchoolClassNames')
+    const classValidation: DataValidation = {
+      type: 'list',
+      allowBlank: false,
+      formulae: ['SchoolClassNames'],
+      showErrorMessage: true,
+      errorTitle: 'Invalid class',
+      error: 'Choose a class from the Available Classes sheet.',
+    }
+    for (let row = 2; row <= 1000; row += 1) {
+      sheet.getCell(row, 4).dataValidation = classValidation
+    }
+  } else {
+    instructions.addRow(['No classes are currently available. Create classes before importing students.'])
+  }
 
   return workbook
 }
 
-export async function getStudentsTemplate() {
-  const workbook = await buildTemplateWorkbook()
+export async function getStudentsTemplate(classRows: Array<{ name: string; stream?: string | null }>) {
+  const classNames = classRows.map((classRow) => formatClassImportName(classRow))
+  const workbook = await buildTemplateWorkbook(classNames)
   const buffer = await workbook.xlsx.writeBuffer()
   const base64 = Buffer.from(buffer).toString('base64')
   return { success: true, filename: 'students_template.xlsx', base64 }
@@ -715,16 +731,10 @@ export async function importStudents(formData: FormData): Promise<{ success: boo
     // Fetch classes for name mapping
     const { data: classRows } = await adminSupabase
       .from('classes')
-      .select('id, name, school_id')
+      .select('id, name, stream, school_id')
       .eq('school_id', schoolId)
 
-    const classMap = new Map<string, string>()
-    ;(classRows || []).forEach((c: { id: string; name: string }) => {
-      const exactKey = c.name.trim().toLowerCase()
-      const compactKey = normalizeClassNameKey(c.name)
-      if (!classMap.has(exactKey)) classMap.set(exactKey, c.id)
-      if (!classMap.has(compactKey)) classMap.set(compactKey, c.id)
-    })
+    const classMap = createClassImportLookup((classRows || []) as Array<{ id: string; name: string; stream: string | null }>)
 
     const { data: existingStudents } = await adminSupabase
       .from('students')
@@ -777,7 +787,7 @@ export async function importStudents(formData: FormData): Promise<{ success: boo
         continue
       }
 
-      const classId = classMap.get(class_name_raw.trim().toLowerCase()) || classMap.get(normalizeClassNameKey(class_name_raw))
+      const classId = classMap.get(normalizeClassNameKey(class_name_raw))
       if (!classId) {
         failures.push({ row: rowIndex, reason: `Class not found: ${class_name_raw}` })
         continue
