@@ -86,7 +86,7 @@ function getSchoolInsertErrorMessage(error: { code?: string; message?: string })
     case '42703':
       return 'The database is missing the current school fields. Apply migration 033_school_academics_and_subject_configuration.sql, then retry.'
     case 'PGRST204':
-      return "Supabase's schema cache does not include the current school fields. In the SQL Editor for the same Supabase project, run `NOTIFY pgrst, 'reload schema';`, then retry. If it persists, verify migration 033_school_academics_and_subject_configuration.sql was applied to that project."
+      return "Supabase's API schema cache cannot find a school field. Verify the app's NEXT_PUBLIC_SUPABASE_URL points to the same project where migration 033_school_academics_and_subject_configuration.sql was applied. If it does, run `NOTIFY pgrst, 'reload schema';` in that project's SQL Editor, then retry."
     case '23514':
       return 'The school settings violate a database constraint. Check the education levels and stream configuration.'
     case '23505':
