@@ -1,11 +1,12 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { setUserStatus, resetUserPassword } from './actions'
+import { setUserStatus, revokeUserSessions } from './actions'
 import { formatDate } from '@/lib/utils'
 
 interface UserRow {
@@ -20,7 +21,8 @@ interface UserRow {
 interface LoginEvent {
   id: string
   actor_user_id: string
-  action: string
+  action_type: string
+  entity_type: string
   created_at: string
 }
 
@@ -30,6 +32,7 @@ interface Props {
 }
 
 export function SecurityClient({ users, loginActivity }: Props) {
+  const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -44,20 +47,21 @@ export function SecurityClient({ users, loginActivity }: Props) {
         return
       }
       setMessage('User status updated')
-      window.location.reload()
+      router.refresh()
     })
   }
 
-  const handleReset = (id: string) => {
+  const handleRevokeSessions = (id: string) => {
     setMessage(null)
     setError(null)
     startTransition(async () => {
-      const result = await resetUserPassword(id)
+      const result = await revokeUserSessions(id)
       if (!result.success) {
-        setError(result.error || 'Failed to reset password')
+        setError(result.error || 'Failed to revoke user sessions')
         return
       }
-      setMessage('Password reset initiated')
+      setMessage('User sessions revoked; user will be required to re-verify via OTP/MFA on next sign-in.')
+      router.refresh()
     })
   }
 
@@ -71,7 +75,7 @@ export function SecurityClient({ users, loginActivity }: Props) {
       <Card>
         <CardHeader>
           <CardTitle>Security & Access</CardTitle>
-          <CardDescription>Activate/deactivate users and reset passwords.</CardDescription>
+          <CardDescription>Activate/deactivate accounts and revoke active passwordless/MFA sessions.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {error && <p className="text-sm text-red-600">{error}</p>}
@@ -104,8 +108,8 @@ export function SecurityClient({ users, loginActivity }: Props) {
                           Deactivate
                         </Button>
                       )}
-                      <Button size="sm" variant="outline" disabled={isPending} onClick={() => handleReset(u.id)}>
-                        Reset Password
+                      <Button size="sm" variant="outline" disabled={isPending} onClick={() => handleRevokeSessions(u.id)}>
+                        Revoke Sessions
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -118,8 +122,8 @@ export function SecurityClient({ users, loginActivity }: Props) {
 
       <Card>
         <CardHeader>
-          <CardTitle>Login Activity (basic)</CardTitle>
-          <CardDescription>Recent audit log entries by users. TODO: replace with dedicated login tracking.</CardDescription>
+          <CardTitle>School Audit Activity</CardTitle>
+          <CardDescription>Recent administrative and user security events for your school.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {loginActivity.length === 0 ? (
@@ -129,7 +133,9 @@ export function SecurityClient({ users, loginActivity }: Props) {
               {loginActivity.map((log) => (
                 <div key={log.id} className="rounded border bg-white p-3">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="font-medium text-gray-900">{log.action}</span>
+                    <span className="font-medium text-gray-900">
+                      {log.action_type} ({log.entity_type})
+                    </span>
                     <span className="text-xs text-gray-500">{formatDate(log.created_at)}</span>
                   </div>
                   <p className="text-xs text-gray-500">User ID: {log.actor_user_id}</p>

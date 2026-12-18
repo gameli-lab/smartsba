@@ -21,6 +21,28 @@ const eslintConfig = [
     },
   },
   {
+    files: [
+      "src/app/(school-admin)/**/actions.ts",
+      "src/app/(school-admin)/**/actions.tsx",
+      "src/lib/school-metrics.ts",
+    ],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "@/lib/supabase",
+              importNames: ["supabase"],
+              message:
+                "Do not import the browser `supabase` client in server code. Use `requireSchoolAdminContext()`, `createServerComponentClient()`, or `createAdminSupabaseClient()`.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     ignores: [
       "node_modules/**",
       ".next/**",

@@ -1,5 +1,4 @@
-import { requireSchoolAdmin } from '@/lib/auth-guards'
-import { createServerComponentClient } from '@/lib/supabase'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ScoresTable } from './scores-table'
 import type { AcademicSession, Score } from '@/types'
@@ -9,60 +8,79 @@ interface GroupedStudentSubjectScores {
   student_name: string
   subject_id: string
   subject_name: string
-  scores: Score[]
+  scores: Array<Score & { subject_name?: string }>
 }
 
 export default async function ScoresPage() {
-  const { profile } = await requireSchoolAdmin()
-  const schoolId = profile.school_id
-  const supabase = await createServerComponentClient()
+  const { schoolId, adminSupabase } = await requireSchoolAdminContext()
 
-  const [{ data: sessionsData }, { data: scoresData }] = await Promise.all([
-    supabase
+  const [{ data: sessionsData }, { data: studentsData }, { data: subjectsData }] = await Promise.all([
+    adminSupabase
       .from('academic_sessions')
       .select('*')
       .eq('school_id', schoolId)
       .order('academic_year', { ascending: false })
       .order('term', { ascending: false }),
-    supabase
-      .from('scores')
-      .select(`
-        *,
-        students!inner(id, user_id),
-        user_profiles!inner(id, full_name),
-        subjects!inner(id, name, class_id),
-        academic_sessions!inner(id)
-      `)
-      .in('students.school_id', [schoolId]),
+    adminSupabase
+      .from('students')
+      .select('id, user_id')
+      .eq('school_id', schoolId),
+    adminSupabase
+      .from('subjects')
+      .select('id, name')
+      .eq('school_id', schoolId),
   ])
 
   const sessions = (sessionsData || []) as AcademicSession[]
   const currentSession = sessions.find((s) => s.is_current) || sessions[0]
+  const students = (studentsData || []) as Array<{ id: string; user_id: string }>
+  const subjects = (subjectsData || []) as Array<{ id: string; name: string }>
 
-  const scores = (scoresData || []) as Array<Score & {
-    students: { id: string; user_id: string }
-    user_profiles: { id: string; full_name: string }
-    subjects: { id: string; name: string; class_id: string }
-    academic_sessions: { id: string }
-  }>
+  const studentIds = students.map((s) => s.id)
+  const studentUserIds = students.map((s) => s.user_id).filter(Boolean)
 
-  const sessionScores = currentSession
-    ? scores.filter((s) => s.session_id === currentSession.id)
-    : []
+  const [{ data: profilesData }, { data: scoresData }] = await Promise.all([
+    studentUserIds.length > 0
+      ? adminSupabase
+          .from('user_profiles')
+          .select('user_id, full_name')
+          .in('user_id', studentUserIds)
+      : Promise.resolve({ data: [] }),
+    currentSession && studentIds.length > 0
+      ? adminSupabase
+          .from('scores')
+          .select('*')
+          .eq('session_id', currentSession.id)
+          .in('student_id', studentIds)
+      : Promise.resolve({ data: [] }),
+  ])
+
+  const profileByUserId = new Map<string, string>(
+    ((profilesData || []) as Array<{ user_id: string; full_name: string }>).map((p) => [p.user_id, p.full_name])
+  )
+  const studentNameById = new Map<string, string>(
+    students.map((s) => [s.id, profileByUserId.get(s.user_id) || 'Unknown Student'])
+  )
+  const subjectNameById = new Map<string, string>(
+    subjects.map((sub) => [sub.id, sub.name])
+  )
+
+  const sessionScores = (scoresData || []) as Score[]
 
   const grouped = sessionScores.reduce(
     (acc, score) => {
       const key = `${score.student_id}|${score.subject_id}`
+      const subjectName = subjectNameById.get(score.subject_id) || score.subject_id
       if (!acc[key]) {
         acc[key] = {
           student_id: score.student_id,
-          student_name: score.user_profiles.full_name,
-          subject_id: score.subjects.name,
-          subject_name: score.subjects.name,
+          student_name: studentNameById.get(score.student_id) || 'Unknown Student',
+          subject_id: score.subject_id,
+          subject_name: subjectName,
           scores: [],
         }
       }
-      acc[key].scores.push(score)
+      acc[key].scores.push({ ...score, subject_name: subjectName })
       return acc
     },
     {} as Record<string, GroupedStudentSubjectScores>

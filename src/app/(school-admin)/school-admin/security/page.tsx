@@ -1,14 +1,11 @@
-import { requireSchoolAdmin } from '@/lib/auth-guards'
-import { createServerComponentClient } from '@/lib/supabase'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
 import { SecurityClient } from './security-client'
 import { AIFindingsBoard } from '@/components/ai/ai-findings-board'
 import { UserProfile } from '@/types'
 import { fetchLoginActivity } from './actions'
 
 export default async function SecurityPage() {
-  const { profile } = await requireSchoolAdmin()
-  const schoolId = profile.school_id
-  const supabase = await createServerComponentClient()
+  const { schoolId, supabase } = await requireSchoolAdminContext()
 
   const { data: userRows } = await supabase
     .from('user_profiles')
@@ -24,7 +21,7 @@ export default async function SecurityPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-3xl font-bold text-gray-900">Security & Access</h1>
-        <p className="text-gray-600">Manage user access and view basic activity.</p>
+        <p className="text-gray-600">Manage user access, revoke sessions, and review school activity.</p>
       </div>
 
       <SecurityClient users={users} loginActivity={loginActivity} />

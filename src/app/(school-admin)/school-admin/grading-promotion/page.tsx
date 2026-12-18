@@ -1,5 +1,4 @@
-import { requireSchoolAdmin } from '@/lib/auth-guards'
-import { createServerComponentClient } from '@/lib/supabase'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
 import { GradingPromotionClient } from './grading-promotion-client'
 
 /**
@@ -7,9 +6,7 @@ import { GradingPromotionClient } from './grading-promotion-client'
  * Manage student promotion status and bulk advance classes
  */
 export default async function GradingPromotionPage() {
-  const { profile } = await requireSchoolAdmin()
-  const schoolId = profile.school_id!
-  const supabase = await createServerComponentClient()
+  const { schoolId, supabase } = await requireSchoolAdminContext()
 
   // Fetch classes
   const { data: classes, error: classesError } = await supabase

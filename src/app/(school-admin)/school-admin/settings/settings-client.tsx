@@ -1,25 +1,17 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { saveSettings, SettingsInput } from './actions'
 
-const defaults: SettingsInput = {
-  gradingScheme: 'default',
-  showPositions: true,
-  showPromotionTerm3: true,
-  reportTemplate: 'standard',
-  featureToggles: {
-    qrVerification: true,
-    enableExports: true,
-  },
-}
-
-export function SettingsClient() {
-  const [state, setState] = useState<SettingsInput>(defaults)
+export function SettingsClient({ initialSettings }: { initialSettings: SettingsInput }) {
+  const router = useRouter()
+  const [state, setState] = useState<SettingsInput>(initialSettings)
   const [isPending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -30,10 +22,11 @@ export function SettingsClient() {
     startTransition(async () => {
       const result = await saveSettings(state)
       if (!result.success) {
-        setError(result.error || 'Unable to save (TODO: storage)')
+        setError(result.error || 'Failed to save settings')
         return
       }
-      setMessage('Settings saved')
+      setMessage('School settings saved.')
+      router.refresh()
     })
   }
 
@@ -41,24 +34,56 @@ export function SettingsClient() {
     <div className="space-y-8">
       <Card>
         <CardHeader>
-          <CardTitle>Grading Overrides</CardTitle>
-          <CardDescription>Set grading scheme preferences (config only).</CardDescription>
+          <CardTitle>Grading & Assessment Weights</CardTitle>
+          <CardDescription>Configure grading scheme preferences and CA/Exam score split (must sum to 100).</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="space-y-2">
-            <Label>Grading Scheme</Label>
-            <Select
-              value={state.gradingScheme}
-              onValueChange={(v: SettingsInput['gradingScheme']) => setState((s) => ({ ...s, gradingScheme: v }))}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="default">Default (A-F)</SelectItem>
-                <SelectItem value="custom">Custom (TODO)</SelectItem>
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-2">
+              <Label>Grading Scheme</Label>
+              <Select
+                value={state.gradingScheme}
+                onValueChange={(v: SettingsInput['gradingScheme']) => setState((s) => ({ ...s, gradingScheme: v }))}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">Default (A-F)</SelectItem>
+                  <SelectItem value="custom">Custom</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="caWeight">CA Weight (%)</Label>
+              <Input
+                id="caWeight"
+                type="number"
+                min={0}
+                max={100}
+                value={state.caWeight}
+                onChange={(e) => {
+                  const ca = Math.max(0, Math.min(100, Number(e.target.value) || 0))
+                  setState((s) => ({ ...s, caWeight: ca, examWeight: 100 - ca }))
+                }}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="examWeight">Exam Weight (%)</Label>
+              <Input
+                id="examWeight"
+                type="number"
+                min={0}
+                max={100}
+                value={state.examWeight}
+                onChange={(e) => {
+                  const exam = Math.max(0, Math.min(100, Number(e.target.value) || 0))
+                  setState((s) => ({ ...s, examWeight: exam, caWeight: 100 - exam }))
+                }}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -80,10 +105,10 @@ export function SettingsClient() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Report Format</CardTitle>
-          <CardDescription>Choose the default report template.</CardDescription>
+          <CardTitle>Report Format & Visibility</CardTitle>
+          <CardDescription>Choose the default report template and who can view student results.</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
             <Label>Template</Label>
             <Select
@@ -96,6 +121,23 @@ export function SettingsClient() {
               <SelectContent>
                 <SelectItem value="standard">Standard</SelectItem>
                 <SelectItem value="compact">Compact</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-2">
+            <Label>Result Visibility</Label>
+            <Select
+              value={state.resultVisibility}
+              onValueChange={(v: SettingsInput['resultVisibility']) => setState((s) => ({ ...s, resultVisibility: v }))}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="parent_enabled">Parent & Student Access Enabled</SelectItem>
+                <SelectItem value="published_only">Published Classes Only</SelectItem>
+                <SelectItem value="restricted">Admin / Staff Only</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -127,10 +169,10 @@ export function SettingsClient() {
 
       <div className="flex items-center justify-between">
         <div className="text-xs text-gray-500">
-          TODO: Persist settings once a storage backend is provided.
+          Changes override global platform defaults and are recorded in the school audit trail.
         </div>
         <Button onClick={handleSave} disabled={isPending}>
-          Save (config-only)
+          {isPending ? 'Saving...' : 'Save Settings'}
         </Button>
       </div>
 
@@ -159,7 +201,7 @@ function ToggleRow({
       </div>
       <input
         type="checkbox"
-        className="h-4 w-4"
+        className="h-4 w-4 accent-blue-600"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
       />

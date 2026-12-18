@@ -1,8 +1,8 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { requireSchoolAdmin } from '@/lib/auth-guards'
-import { supabase, createServerComponentClient } from '@/lib/supabase'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
+import { logAssumptionAwareAudit } from '@/lib/audit'
 import { uploadSchoolAsset, deleteSchoolAsset } from '@/lib/storage'
 import { School } from '@/types'
 
@@ -20,9 +20,7 @@ interface UpdateSchoolProfileInput {
  */
 export async function updateSchoolProfile(input: UpdateSchoolProfileInput) {
   try {
-    // Verify school admin access
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
+    const { actorUser, schoolId, supabase, adminSupabase } = await requireSchoolAdminContext()
 
     // Validate required fields
     if (!input.name || input.name.trim().length === 0) {
@@ -43,8 +41,7 @@ export async function updateSchoolProfile(input: UpdateSchoolProfileInput) {
       return { success: false, error: 'Invalid phone number format' }
     }
 
-    // Update school record
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    // Update school record using authenticated scoped client
     const { error } = await (supabase as any)
       .from('schools')
       .update({
@@ -63,6 +60,11 @@ export async function updateSchoolProfile(input: UpdateSchoolProfileInput) {
       return { success: false, error: 'Failed to update school profile' }
     }
 
+    await logAssumptionAwareAudit(adminSupabase, actorUser.id, 'school_profile_updated', 'school', schoolId, {
+      schoolId,
+      name: input.name.trim(),
+    })
+
     // Revalidate pages that display school info
     revalidatePath('/school-admin')
     revalidatePath('/school-admin/school-profile')
@@ -79,9 +81,7 @@ export async function updateSchoolProfile(input: UpdateSchoolProfileInput) {
  */
 export async function uploadSchoolAssetAction(formData: FormData) {
   try {
-    // Verify school admin access
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
+    const { actorUser, schoolId, supabase, adminSupabase } = await requireSchoolAdminContext()
 
     const file = formData.get('file') as File
     const type = formData.get('type') as 'logo' | 'stamp' | 'signature'
@@ -94,11 +94,8 @@ export async function uploadSchoolAssetAction(formData: FormData) {
       return { success: false, error: 'Invalid asset type' }
     }
 
-    // Create server-side Supabase client with authenticated session
-    const serverSupabase = await createServerComponentClient()
-
     // Get current school data to delete old file if exists
-    const { data: school } = await serverSupabase
+    const { data: school } = await supabase
       .from('schools')
       .select('logo_url, stamp_url, head_signature_url')
       .eq('id', schoolId)
@@ -106,8 +103,8 @@ export async function uploadSchoolAssetAction(formData: FormData) {
 
     const typedSchool = school as Pick<School, 'logo_url' | 'stamp_url' | 'head_signature_url'> | null
 
-    // Upload new file with server-side client
-    const filePath = await uploadSchoolAsset(file, schoolId, type, serverSupabase)
+    // Upload new file with scoped server client
+    const filePath = await uploadSchoolAsset(file, schoolId, type, supabase)
 
     if (!filePath) {
       return { success: false, error: 'Failed to upload file' }
@@ -115,8 +112,7 @@ export async function uploadSchoolAssetAction(formData: FormData) {
 
     // Update school record with new file path
     const updateField = type === 'logo' ? 'logo_url' : type === 'stamp' ? 'stamp_url' : 'head_signature_url'
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (serverSupabase as any)
+    const { error } = await (supabase as any)
       .from('schools')
       .update({
         [updateField]: filePath,
@@ -126,7 +122,7 @@ export async function uploadSchoolAssetAction(formData: FormData) {
 
     if (error) {
       // If update fails, try to delete the uploaded file
-      await deleteSchoolAsset(filePath, serverSupabase)
+      await deleteSchoolAsset(filePath, supabase)
       console.error('Error updating school record:', error)
       return { success: false, error: 'Failed to update school record' }
     }
@@ -135,9 +131,14 @@ export async function uploadSchoolAssetAction(formData: FormData) {
     if (typedSchool) {
       const oldPath = typedSchool[updateField as keyof typeof typedSchool]
       if (oldPath) {
-        await deleteSchoolAsset(oldPath, serverSupabase)
+        await deleteSchoolAsset(oldPath, supabase)
       }
     }
+
+    await logAssumptionAwareAudit(adminSupabase, actorUser.id, 'school_asset_uploaded', 'school', schoolId, {
+      schoolId,
+      assetType: type,
+    })
 
     // Revalidate pages
     revalidatePath('/school-admin')
@@ -155,19 +156,14 @@ export async function uploadSchoolAssetAction(formData: FormData) {
  */
 export async function deleteSchoolAssetAction(type: 'logo' | 'stamp' | 'signature') {
   try {
-    // Verify school admin access
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
+    const { actorUser, schoolId, supabase, adminSupabase } = await requireSchoolAdminContext()
 
     if (!['logo', 'stamp', 'signature'].includes(type)) {
       return { success: false, error: 'Invalid asset type' }
     }
 
-    // Create server-side Supabase client with authenticated session
-    const serverSupabase = await createServerComponentClient()
-
     // Get current file path
-    const { data: school } = await serverSupabase
+    const { data: school } = await supabase
       .from('schools')
       .select('logo_url, stamp_url, head_signature_url')
       .eq('id', schoolId)
@@ -187,8 +183,7 @@ export async function deleteSchoolAssetAction(type: 'logo' | 'stamp' | 'signatur
     }
 
     // Update school record to remove file reference
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (serverSupabase as any)
+    const { error } = await (supabase as any)
       .from('schools')
       .update({
         [updateField]: null,
@@ -202,7 +197,12 @@ export async function deleteSchoolAssetAction(type: 'logo' | 'stamp' | 'signatur
     }
 
     // Delete the file from storage
-    await deleteSchoolAsset(filePath, serverSupabase)
+    await deleteSchoolAsset(filePath, supabase)
+
+    await logAssumptionAwareAudit(adminSupabase, actorUser.id, 'school_asset_deleted', 'school', schoolId, {
+      schoolId,
+      assetType: type,
+    })
 
     // Revalidate pages
     revalidatePath('/school-admin')

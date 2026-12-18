@@ -1,17 +1,19 @@
-import { requireSchoolAdmin } from '@/lib/auth-guards'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
+import { getEffectiveSchoolSettings } from './actions'
 import { SettingsClient } from './settings-client'
 
 export default async function SettingsPage() {
-  await requireSchoolAdmin()
+  const { schoolId } = await requireSchoolAdminContext()
+  const initialSettings = await getEffectiveSchoolSettings(schoolId)
 
   return (
     <div className="space-y-8">
       <div>
         <h1 className="text-3xl font-bold text-gray-900">Settings</h1>
-        <p className="text-gray-600">School-level overrides (config-only for now).</p>
+        <p className="text-gray-600">Manage school-level grading, reporting, and visibility overrides.</p>
       </div>
 
-      <SettingsClient />
+      <SettingsClient initialSettings={initialSettings} />
     </div>
   )
 }

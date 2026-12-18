@@ -141,6 +141,14 @@ async function resolveRoleGuardContext(requiredRole: GuardRole): Promise<RoleGua
   }
 }
 
+export interface SchoolAdminContextResult extends AuthResult {
+  actorUser: User
+  schoolId: string
+  isAssumed: boolean
+  supabase: Awaited<ReturnType<typeof createServerComponentClient>> | ReturnType<typeof createAdminSupabaseClient>
+  adminSupabase: ReturnType<typeof createAdminSupabaseClient>
+}
+
 export async function requireSchoolAdmin(): Promise<AuthResult> {
   const context = await resolveRoleGuardContext('school_admin')
 
@@ -149,6 +157,33 @@ export async function requireSchoolAdmin(): Promise<AuthResult> {
   }
 
   return { user: context.effectiveUser, profile: context.profile }
+}
+
+/**
+ * Resolves a verified school_admin session (or super_admin assume-role session)
+ * along with both a tenant-compatible Supabase client and an admin client.
+ */
+export async function requireSchoolAdminContext(): Promise<SchoolAdminContextResult> {
+  const context = await resolveRoleGuardContext('school_admin')
+
+  if (!context.profile.school_id) {
+    redirect('/login')
+  }
+
+  const adminSupabase = createAdminSupabaseClient()
+  const scopedClient = context.isAssumed
+    ? adminSupabase
+    : await createServerComponentClient()
+
+  return {
+    user: context.effectiveUser,
+    actorUser: context.actorUser,
+    profile: context.profile,
+    schoolId: context.profile.school_id,
+    isAssumed: context.isAssumed,
+    supabase: scopedClient,
+    adminSupabase,
+  }
 }
 
 export async function requireSuperAdmin(): Promise<AuthResult> {

@@ -16,6 +16,9 @@ import type {
   SubjectCatalogEntry,
   SchoolSubjectSetting,
   ClassSubject,
+  SchoolSettings,
+  ResultsPublicationStatus,
+  AuditLogEntry,
   UserRole,
   Gender,
   AcademicTerm,
@@ -111,6 +114,21 @@ export interface Database {
         Insert: Omit<Announcement, 'id' | 'created_at' | 'updated_at'>
         Update: Partial<Omit<Announcement, 'id' | 'created_at' | 'updated_at'>>
       }
+      school_settings: {
+        Row: SchoolSettings
+        Insert: Omit<SchoolSettings, 'updated_at'> & { updated_at?: string }
+        Update: Partial<Omit<SchoolSettings, 'school_id'>>
+      }
+      results_publication_status: {
+        Row: ResultsPublicationStatus
+        Insert: Omit<ResultsPublicationStatus, 'id' | 'updated_at'> & { updated_at?: string }
+        Update: Partial<Omit<ResultsPublicationStatus, 'id' | 'school_id'>>
+      }
+      audit_logs: {
+        Row: AuditLogEntry
+        Insert: Omit<AuditLogEntry, 'id' | 'created_at'> & { created_at?: string }
+        Update: Partial<Omit<AuditLogEntry, 'id' | 'created_at'>>
+      }
     }
     Views: {
       [_ in never]: never
@@ -130,6 +148,13 @@ export interface Database {
         Args: {
           school_id: string
           new_status: string
+        }
+        Returns: void
+      }
+      set_current_academic_session: {
+        Args: {
+          p_school_id: string
+          p_session_id: string
         }
         Returns: void
       }

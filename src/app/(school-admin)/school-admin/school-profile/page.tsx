@@ -1,5 +1,4 @@
-import { requireSchoolAdmin } from '@/lib/auth-guards'
-import { createServerComponentClient } from '@/lib/supabase'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
 import { getSchoolAssetSignedUrl } from '@/lib/storage'
 import { School } from '@/types'
 import { SchoolInfoForm } from './school-info-form'
@@ -14,10 +13,7 @@ import Image from 'next/image'
  */
 export default async function SchoolProfilePage() {
   // Get authenticated school admin
-  const { profile } = await requireSchoolAdmin()
-  const schoolId = profile.school_id
-
-  const supabase = await createServerComponentClient()
+  const { schoolId, supabase } = await requireSchoolAdminContext()
 
   // Fetch school data
   const { data: school, error } = await supabase

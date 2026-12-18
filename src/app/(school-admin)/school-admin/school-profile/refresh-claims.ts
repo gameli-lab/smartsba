@@ -1,7 +1,6 @@
 'use server'
 
-import { requireSchoolAdmin } from '@/lib/auth-guards'
-import { supabase } from '@/lib/supabase'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
 
 /**
  * Refresh JWT claims for the current user
@@ -9,10 +8,9 @@ import { supabase } from '@/lib/supabase'
  */
 export async function refreshUserClaims() {
   try {
-    await requireSchoolAdmin()
+    const { supabase } = await requireSchoolAdminContext()
 
-    // Call the database function to refresh claims
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    // Call the database function to refresh claims using authenticated server client
     const { error } = await (supabase as any).rpc('refresh_user_claims')
 
     if (error) {

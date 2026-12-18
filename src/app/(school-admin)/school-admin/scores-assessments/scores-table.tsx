@@ -23,7 +23,7 @@ interface StudentSubjectScore {
   student_name: string
   subject_id: string
   subject_name: string
-  scores: Score[]
+  scores: Array<Score & { subject_name?: string }>
 }
 
 interface Props {
@@ -34,7 +34,7 @@ interface Props {
 export function ScoresTable({ studentScores, sessionId }: Props) {
   const router = useRouter()
   const [loadingId, setLoadingId] = useState<string | null>(null)
-  const [editingScore, setEditingScore] = useState<Score | null>(null)
+  const [editingScore, setEditingScore] = useState<(Score & { subject_name?: string }) | null>(null)
   const [editingStudent, setEditingStudent] = useState<string | null>(null)
 
   const handleDelete = async (id: string) => {
@@ -72,7 +72,7 @@ export function ScoresTable({ studentScores, sessionId }: Props) {
     <>
       <div className="space-y-6">
         {studentScores.map((ss) => (
-          <div key={ss.student_id} className="border rounded-lg p-4">
+          <div key={`${ss.student_id}-${ss.subject_id}`} className="border rounded-lg p-4">
             <div className="font-semibold text-gray-900 mb-3">{ss.student_name}</div>
             <div className="overflow-x-auto">
               <Table>
@@ -90,7 +90,7 @@ export function ScoresTable({ studentScores, sessionId }: Props) {
                 <TableBody>
                   {ss.scores.map((score) => (
                     <TableRow key={score.id}>
-                      <TableCell className="font-medium">{score.subject_id}</TableCell>
+                      <TableCell className="font-medium">{score.subject_name || ss.subject_name}</TableCell>
                       <TableCell className="text-right">{score.ca_score ?? '—'}</TableCell>
                       <TableCell className="text-right">{score.exam_score ?? '—'}</TableCell>
                       <TableCell className="text-right font-semibold">
@@ -157,7 +157,7 @@ export function ScoresTable({ studentScores, sessionId }: Props) {
         <EditScoreDialog
           score={editingScore}
           studentName={editingStudent}
-          subjectName=""
+          subjectName={editingScore.subject_name || ''}
           open={!!editingScore}
           onOpenChange={(open: boolean) => {
             if (!open) {

@@ -1,5 +1,4 @@
-import { requireSchoolAdmin } from '@/lib/auth-guards'
-import { createServerComponentClient } from '@/lib/supabase'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
 import { AcademicSession } from '@/types'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { SessionsList } from '@/app/(school-admin)/school-admin/academic-sessions/sessions-list'
@@ -13,9 +12,7 @@ export default async function AcademicSessionsPage(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const searchParams = await props.searchParams
-  const { profile } = await requireSchoolAdmin()
-  const schoolId = profile.school_id
-  const supabase = await createServerComponentClient()
+  const { schoolId, supabase } = await requireSchoolAdminContext()
 
   // Build sessions query with filters
   let sessionsQuery = supabase

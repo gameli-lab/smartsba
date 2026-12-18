@@ -1,8 +1,8 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { requireSchoolAdmin } from '@/lib/auth-guards'
-import { supabase } from '@/lib/supabase'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
+import { logAssumptionAwareAudit } from '@/lib/audit'
 import type { PromotionStatus } from '@/types'
 
 interface PromotionInput {
@@ -35,8 +35,7 @@ async function ensureEntityBelongsToSchool<T extends { school_id: string }>(
 
 export async function setStudentPromotion(input: PromotionInput) {
   try {
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
+    const { actorUser, profile, schoolId, supabase, adminSupabase } = await requireSchoolAdminContext()
 
     if (!input.student_id || !input.session_id || !input.promotion_status) {
       return { success: false, error: 'Student, session, and promotion status are required' }
@@ -53,14 +52,14 @@ export async function setStudentPromotion(input: PromotionInput) {
     const studentCheck = await ensureEntityBelongsToSchool(student, schoolId, 'Student not found')
     if (studentCheck) return { success: false, error: studentCheck.error }
 
-    // Verify session
+    // Verify session (include `term` so Term 3 check works)
     const { data: sessionRow } = await supabase
       .from('academic_sessions')
-      .select('id, school_id')
+      .select('id, school_id, term')
       .eq('id', input.session_id)
       .single()
 
-    const session = sessionRow as { id: string; school_id: string; term?: number } | null
+    const session = sessionRow as { id: string; school_id: string; term: number } | null
     const sessionCheck = await ensureEntityBelongsToSchool(session, schoolId, 'Session not found')
     if (sessionCheck) return { success: false, error: sessionCheck.error }
 
@@ -94,15 +93,13 @@ export async function setStudentPromotion(input: PromotionInput) {
       .maybeSingle()
 
     if (existing) {
-      // Update existing remark
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { error } = await (supabase as any)
         .from('class_teacher_remarks')
         .update({
           promotion_status: input.promotion_status,
-          remark: input.remark || null,
+          remark: input.remark || '',
           next_class_id: input.next_class_id || null,
-          entered_by: profile.user_id,
+          entered_by: profile.id,
           updated_at: new Date().toISOString(),
         })
         .eq('student_id', input.student_id)
@@ -113,17 +110,15 @@ export async function setStudentPromotion(input: PromotionInput) {
         return { success: false, error: 'Failed to update promotion status' }
       }
     } else {
-      // Create new remark
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { error } = await (supabase as any)
         .from('class_teacher_remarks')
         .insert({
           student_id: input.student_id,
           session_id: input.session_id,
           promotion_status: input.promotion_status,
-          remark: input.remark || null,
+          remark: input.remark || '',
           next_class_id: input.next_class_id || null,
-          entered_by: profile.user_id,
+          entered_by: profile.id,
         })
 
       if (error) {
@@ -134,16 +129,18 @@ export async function setStudentPromotion(input: PromotionInput) {
 
     if (input.promotion_status === 'withdrawn') {
       // Also deactivate the student record when withdrawn to reflect archive status
-      const { error: studentError } = await supabase
+      const { error: studentError } = await (adminSupabase as any)
         .from('students')
-        .update({ is_active: false })
+        .update({ is_active: false, updated_at: new Date().toISOString() })
         .eq('id', input.student_id)
+        .eq('school_id', schoolId)
 
       if (student?.user_id) {
-        await supabase
+        await (adminSupabase as any)
           .from('user_profiles')
-          .update({ status: 'disabled' })
+          .update({ status: 'disabled', updated_at: new Date().toISOString() })
           .eq('user_id', student.user_id)
+          .eq('school_id', schoolId)
       }
 
       if (studentError) {
@@ -151,7 +148,15 @@ export async function setStudentPromotion(input: PromotionInput) {
       }
     }
 
+    await logAssumptionAwareAudit(adminSupabase, actorUser.id, 'student_promotion_updated', 'student', input.student_id, {
+      schoolId,
+      sessionId: input.session_id,
+      promotionStatus: input.promotion_status,
+      nextClassId: input.next_class_id || null,
+    })
+
     revalidatePath('/school-admin/grading-promotion')
+    revalidatePath('/school-admin')
     return { success: true }
   } catch (error) {
     console.error('Error in setStudentPromotion:', error)
@@ -161,8 +166,7 @@ export async function setStudentPromotion(input: PromotionInput) {
 
 export async function bulkPromoteStudents(input: BulkPromotionInput) {
   try {
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
+    const { actorUser, profile, schoolId, supabase, adminSupabase } = await requireSchoolAdminContext()
 
     if (!input.class_id || !input.current_session_id || !input.next_class_id || input.student_ids.length === 0) {
       return { success: false, error: 'All fields and at least one student are required' }
@@ -179,14 +183,14 @@ export async function bulkPromoteStudents(input: BulkPromotionInput) {
     const classCheck = await ensureEntityBelongsToSchool(klass, schoolId, 'Current class not found')
     if (classCheck) return { success: false, error: classCheck.error }
 
-    // Verify current session
+    // Verify current session (include `term` so Term 3 check works)
     const { data: currSessionRow } = await supabase
       .from('academic_sessions')
-      .select('id, school_id')
+      .select('id, school_id, term')
       .eq('id', input.current_session_id)
       .single()
 
-    const currSession = currSessionRow as { id: string; school_id: string; term?: number } | null
+    const currSession = currSessionRow as { id: string; school_id: string; term: number } | null
     const currSessionCheck = await ensureEntityBelongsToSchool(
       currSession,
       schoolId,
@@ -227,9 +231,7 @@ export async function bulkPromoteStudents(input: BulkPromotionInput) {
     let successCount = 0
     let errorCount = 0
 
-    // Process each student
     for (const studentId of input.student_ids) {
-      // Check for existing remark
       const { data: existing } = await supabase
         .from('class_teacher_remarks')
         .select('id')
@@ -238,15 +240,13 @@ export async function bulkPromoteStudents(input: BulkPromotionInput) {
         .maybeSingle()
 
       if (existing) {
-        // Update existing
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { error } = await (supabase as any)
           .from('class_teacher_remarks')
           .update({
             promotion_status: 'promoted',
-            remark: input.remark || null,
+            remark: input.remark || '',
             next_class_id: input.next_class_id,
-            entered_by: profile.user_id,
+            entered_by: profile.id,
             updated_at: new Date().toISOString(),
           })
           .eq('student_id', studentId)
@@ -255,17 +255,15 @@ export async function bulkPromoteStudents(input: BulkPromotionInput) {
         if (!error) successCount++
         else errorCount++
       } else {
-        // Create new
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { error } = await (supabase as any)
           .from('class_teacher_remarks')
           .insert({
             student_id: studentId,
             session_id: input.current_session_id,
             promotion_status: 'promoted',
-            remark: input.remark || null,
+            remark: input.remark || '',
             next_class_id: input.next_class_id,
-            entered_by: profile.user_id,
+            entered_by: profile.id,
           })
 
         if (!error) successCount++
@@ -274,7 +272,16 @@ export async function bulkPromoteStudents(input: BulkPromotionInput) {
     }
 
     if (successCount > 0) {
+      await logAssumptionAwareAudit(adminSupabase, actorUser.id, 'students_bulk_promoted', 'class', input.class_id, {
+        schoolId,
+        sessionId: input.current_session_id,
+        nextClassId: input.next_class_id,
+        promotedCount: successCount,
+        failedCount: errorCount,
+      })
+
       revalidatePath('/school-admin/grading-promotion')
+      revalidatePath('/school-admin')
     }
 
     return {
@@ -289,19 +296,17 @@ export async function bulkPromoteStudents(input: BulkPromotionInput) {
 
 export async function getClassPromotionData(classId: string, sessionId: string) {
   try {
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
+    const { schoolId, adminSupabase } = await requireSchoolAdminContext()
 
     type ClassRow = { id: string; name: string; level: number; stream: string | null; school_id: string }
     type SessionRow = { id: string; academic_year: string; term: number; school_id: string }
-    type StudentScoreRow = {
+    type StudentRow = {
       id: string
+      user_id: string
       admission_number: string
       roll_number: string | null
       class_id: string
       is_active: boolean
-      user_profile: { id: string; full_name: string; email: string }
-      session_scores: Array<{ id: string; total_score: number | null; grade?: string | null; subject_id: string }>
     }
     type RemarkRow = {
       id: string
@@ -313,7 +318,7 @@ export async function getClassPromotionData(classId: string, sessionId: string) 
     type NextClassRow = { id: string; name: string; level: number; stream: string | null }
 
     // Verify class
-    const { data: classRow } = await supabase
+    const { data: classRow } = await adminSupabase
       .from('classes')
       .select('id, name, level, stream, school_id')
       .eq('id', classId)
@@ -325,7 +330,7 @@ export async function getClassPromotionData(classId: string, sessionId: string) 
     }
 
     // Verify session
-    const { data: sessionRow } = await supabase
+    const { data: sessionRow } = await adminSupabase
       .from('academic_sessions')
       .select('id, academic_year, term, school_id')
       .eq('id', sessionId)
@@ -340,53 +345,75 @@ export async function getClassPromotionData(classId: string, sessionId: string) 
       return { success: false, error: 'Promotion data is only available for Term 3.' }
     }
 
-    // Fetch all students in class with their scores
-    const { data: studentsData } = await supabase
-      .from('students')
-      .select(
-        `
-        id, admission_number, roll_number, class_id, is_active,
-        user_profile:user_profiles!inner(id, full_name, email),
-        scores!inner(id, total_score, grade, subject_id) AS session_scores
-      `
-      )
-      .eq('class_id', classId)
-      .eq('school_id', schoolId)
-      .eq('session_scores.session_id', sessionId)
+    const [{ data: studentsData }, { data: nextClasses }] = await Promise.all([
+      adminSupabase
+        .from('students')
+        .select('id, user_id, admission_number, roll_number, class_id, is_active')
+        .eq('class_id', classId)
+        .eq('school_id', schoolId),
+      adminSupabase
+        .from('classes')
+        .select('id, name, level, stream')
+        .eq('school_id', schoolId)
+        .gt('level', typedClass.level)
+        .order('level', { ascending: true }),
+    ])
 
-    // Fetch promotion remarks for this session
-    const { data: remarksData } = await supabase
-      .from('class_teacher_remarks')
-      .select('id, student_id, promotion_status, remark, next_class_id')
-      .eq('session_id', sessionId)
-      .in('student_id', (studentsData || []).map((s: StudentScoreRow) => s.id))
+    const students = (studentsData || []) as StudentRow[]
+    const studentIds = students.map((s) => s.id)
+    const userIds = students.map((s) => s.user_id).filter(Boolean)
+
+    const [{ data: profilesData }, { data: scoresData }, { data: remarksData }] = await Promise.all([
+      userIds.length > 0
+        ? adminSupabase
+            .from('user_profiles')
+            .select('user_id, full_name')
+            .in('user_id', userIds)
+        : Promise.resolve({ data: [] }),
+      studentIds.length > 0
+        ? adminSupabase
+            .from('scores')
+            .select('id, student_id, total_score, grade, subject_id')
+            .eq('session_id', sessionId)
+            .in('student_id', studentIds)
+        : Promise.resolve({ data: [] }),
+      studentIds.length > 0
+        ? adminSupabase
+            .from('class_teacher_remarks')
+            .select('id, student_id, promotion_status, remark, next_class_id')
+            .eq('session_id', sessionId)
+            .in('student_id', studentIds)
+        : Promise.resolve({ data: [] }),
+    ])
+
+    const profileMap = new Map<string, string>(
+      ((profilesData || []) as Array<{ user_id: string; full_name: string }>).map((p) => [p.user_id, p.full_name])
+    )
+    const scoresByStudent = new Map<string, Array<{ total_score: number | null }>>()
+    ;((scoresData || []) as Array<{ student_id: string; total_score: number | null }>).forEach((sc) => {
+      const list = scoresByStudent.get(sc.student_id) || []
+      list.push(sc)
+      scoresByStudent.set(sc.student_id, list)
+    })
 
     const remarksMap = new Map<string, RemarkRow>()
     ;((remarksData || []) as RemarkRow[]).forEach((r) => remarksMap.set(r.student_id, r))
 
-    // Get next level classes
-    const { data: nextClasses } = await supabase
-      .from('classes')
-      .select('id, name, level, stream')
-      .eq('school_id', schoolId)
-      .gt('level', typedClass.level)
-      .order('level', { ascending: true })
-
-    // Sort by total score descending
-    const sortedStudents = ((studentsData || []) as StudentScoreRow[])
+    const sortedStudents = students
       .map((s) => {
-        const totalScore = s.session_scores.reduce((sum, sc) => sum + (sc.total_score || 0), 0)
-        const avgScore = s.session_scores.length > 0 ? totalScore / s.session_scores.length : 0
+        const studentScores = scoresByStudent.get(s.id) || []
+        const totalScore = studentScores.reduce((sum, sc) => sum + (sc.total_score || 0), 0)
+        const avgScore = studentScores.length > 0 ? totalScore / studentScores.length : 0
         const remark = remarksMap.get(s.id)
 
         return {
           id: s.id,
-          full_name: s.user_profile.full_name,
+          full_name: profileMap.get(s.user_id) || 'Unknown Student',
           admission_number: s.admission_number,
           roll_number: s.roll_number,
           total_score: totalScore,
           avg_score: avgScore,
-          subject_count: s.session_scores.length,
+          subject_count: studentScores.length,
           promotion_status: remark?.promotion_status || null,
           promotion_remark: remark?.remark || null,
           next_class_id: remark?.next_class_id || null,

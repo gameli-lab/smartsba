@@ -1,247 +1,238 @@
-'use client'
-
-import { useCallback, useEffect, useState } from 'react'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
+import { calculateGrade } from '@/lib/utils'
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { supabase } from '@/lib/supabase'
-import { 
-  Users, 
-  GraduationCap, 
-  BookOpen, 
-  Calendar, 
-  TrendingUp, 
-  BarChart3,
-  AlertTriangle,
-  Loader2
-} from 'lucide-react'
-import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
+import { Users, GraduationCap, BookOpen, Calendar, AlertTriangle, TrendingUp } from 'lucide-react'
+import { AnalyticsCharts } from './analytics-charts'
+import type { AcademicSession } from '@/types'
 
-interface SchoolAnalyticsData {
-  totalStudents: number
-  activeStudents: number
-  inactiveStudents: number
-  totalTeachers: number
-  totalClasses: number
-  totalSubjects: number
-  totalSessions: number
-  activeSessions: number
-  classesWithoutTeacher: number
-  studentsWithoutClass: number
-  averageClassSize: number
-  recentActivity: Array<{
-    date: string
-    students_added: number
-    teachers_added: number
+export default async function SchoolAdminAnalyticsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const { schoolId, adminSupabase } = await requireSchoolAdminContext()
+  const params = (await searchParams) || {}
+
+  const sevenDaysAgo = new Date()
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6)
+  sevenDaysAgo.setHours(0, 0, 0, 0)
+  const windowStartIso = sevenDaysAgo.toISOString()
+
+  const [
+    { data: studentsData },
+    { data: teachersData },
+    { data: classesData },
+    { count: totalSubjects },
+    { data: sessionsData },
+  ] = await Promise.all([
+    adminSupabase
+      .from('students')
+      .select('id, class_id, gender, is_active, created_at')
+      .eq('school_id', schoolId),
+    adminSupabase
+      .from('user_profiles')
+      .select('id, user_id, created_at')
+      .eq('school_id', schoolId)
+      .eq('role', 'teacher'),
+    adminSupabase
+      .from('classes')
+      .select('id, name, stream, class_teacher_id, level')
+      .eq('school_id', schoolId)
+      .order('level', { ascending: true }),
+    adminSupabase
+      .from('subjects')
+      .select('id', { count: 'exact', head: true })
+      .eq('school_id', schoolId)
+      .or('is_active.eq.true,is_active.is.null'),
+    adminSupabase
+      .from('academic_sessions')
+      .select('id, academic_year, term, is_current')
+      .eq('school_id', schoolId)
+      .order('academic_year', { ascending: false })
+      .order('term', { ascending: false }),
+  ])
+
+  const students = (studentsData || []) as Array<{
+    id: string
+    class_id: string | null
+    gender: string
+    is_active: boolean
+    created_at: string
   }>
-  classDistribution: Array<{
+  const teachers = (teachersData || []) as Array<{ id: string; user_id: string; created_at: string }>
+  const classes = (classesData || []) as Array<{
+    id: string
     name: string
-    students: number
+    stream: string | null
+    class_teacher_id: string | null
+    level: number
   }>
-  genderDistribution: Array<{
-    name: string
-    value: number
-  }>
-}
+  const sessions = (sessionsData || []) as Pick<AcademicSession, 'id' | 'academic_year' | 'term' | 'is_current'>[]
 
-const COLORS = ['#3b82f6', '#ec4899', '#10b981', '#f59e0b']
+  const totalStudents = students.length
+  const activeStudentsList = students.filter((s) => s.is_active)
+  const activeStudents = activeStudentsList.length
+  const inactiveStudents = totalStudents - activeStudents
+  const totalTeachers = teachers.length
+  const totalClasses = classes.length
+  const totalSessions = sessions.length
+  const activeSessions = sessions.filter((s) => s.is_current).length
 
-export default function SchoolAdminAnalyticsPage() {
-  const [data, setData] = useState<SchoolAnalyticsData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [schoolId, setSchoolId] = useState<string | null>(null)
+  const classesWithoutTeacher = classes.filter((c) => !c.class_teacher_id).length
+  const studentsWithoutClass = activeStudentsList.filter((s) => !s.class_id).length
+  const averageClassSize = totalClasses > 0 ? Math.round(activeStudents / totalClasses) : 0
 
-  useEffect(() => {
-    fetchAnalytics()
-  }, [])
+  const maleCount = activeStudentsList.filter((s) => s.gender === 'male').length
+  const femaleCount = activeStudentsList.filter((s) => s.gender === 'female').length
+  const genderDistribution = [
+    { name: 'Male', value: maleCount },
+    { name: 'Female', value: femaleCount },
+  ]
 
-  const fetchAnalytics = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-
-    try {
-      // Get authenticated user
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) {
-        setError('Not authenticated')
-        return
-      }
-
-      // Get user profile with school_id
-      const { data: profile, error: profileError } = await supabase
-        .from('user_profiles')
-        .select('school_id')
-        .eq('user_id', user.id)
-        .single()
-
-      if (profileError || !profile?.school_id) {
-        setError('Could not determine school')
-        return
-      }
-
-      const currentSchoolId = profile.school_id
-      setSchoolId(currentSchoolId)
-
-      // Fetch all analytics data in parallel
-      const [
-        { count: totalStudents },
-        { count: activeStudents },
-        { count: inactiveStudents },
-        { count: totalTeachers },
-        { count: totalClasses },
-        { count: totalSubjects },
-        { count: totalSessions },
-        { count: activeSessions },
-        { data: classesNoTeacher },
-        { data: studentsNoClass },
-        { data: classes },
-        { data: students },
-      ] = await Promise.all([
-        supabase
-          .from('students')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', currentSchoolId),
-        supabase
-          .from('students')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', currentSchoolId)
-          .eq('is_active', true),
-        supabase
-          .from('students')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', currentSchoolId)
-          .eq('is_active', false),
-        supabase
-          .from('user_profiles')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', currentSchoolId)
-          .eq('role', 'teacher'),
-        supabase
-          .from('classes')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', currentSchoolId),
-        supabase
-          .from('subjects')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', currentSchoolId),
-        supabase
-          .from('academic_sessions')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', currentSchoolId),
-        supabase
-          .from('academic_sessions')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', currentSchoolId)
-          .eq('is_current', true),
-        supabase
-          .from('classes')
-          .select('id, name, teacher_id')
-          .eq('school_id', currentSchoolId)
-          .is('teacher_id', true),
-        supabase
-          .from('students')
-          .select('id, class_id')
-          .eq('school_id', currentSchoolId)
-          .is('class_id', true),
-        supabase
-          .from('classes')
-          .select('id, name')
-          .eq('school_id', currentSchoolId),
-        supabase
-          .from('students')
-          .select('gender')
-          .eq('school_id', currentSchoolId)
-          .eq('is_active', true),
-      ])
-
-      // Calculate average class size
-      const averageClassSize = 
-        (totalClasses || 0) > 0 
-          ? Math.round((activeStudents || 0) / (totalClasses || 1))
-          : 0
-
-      // Calculate gender distribution
-      const maleCount = (students || []).filter((s: any) => s.gender === 'male').length
-      const femaleCount = (students || []).filter((s: any) => s.gender === 'female').length
-      const genderDistribution = [
-        { name: 'Male', value: maleCount },
-        { name: 'Female', value: femaleCount },
-      ]
-
-      // Generate mock recent activity data (last 7 days)
-      const recentActivity = []
-      for (let i = 6; i >= 0; i--) {
-        const date = new Date()
-        date.setDate(date.getDate() - i)
-        recentActivity.push({
-          date: date.toLocaleDateString(),
-          students_added: Math.floor(Math.random() * 5),
-          teachers_added: Math.floor(Math.random() * 2),
-        })
-      }
-
-      // Class distribution
-      const classDistribution = (classes || []).slice(0, 10).map((cls: any) => ({
-        name: cls.name,
-        students: Math.floor(Math.random() * 45) + 15,
-      }))
-
-      setData({
-        totalStudents: totalStudents || 0,
-        activeStudents: activeStudents || 0,
-        inactiveStudents: inactiveStudents || 0,
-        totalTeachers: totalTeachers || 0,
-        totalClasses: totalClasses || 0,
-        totalSubjects: totalSubjects || 0,
-        totalSessions: totalSessions || 0,
-        activeSessions: activeSessions || 0,
-        classesWithoutTeacher: (classesNoTeacher || []).length,
-        studentsWithoutClass: (studentsNoClass || []).length,
-        averageClassSize,
-        recentActivity,
-        classDistribution,
-        genderDistribution,
-      })
-    } catch (err) {
-      console.error('Error fetching analytics:', err)
-      setError('Failed to load analytics data')
-    } finally {
-      setLoading(false)
+  // Compute real 7-day creation counts
+  const dayBuckets: Array<{ key: string; label: string; students_added: number; teachers_added: number }> = []
+  for (let i = 6; i >= 0; i -= 1) {
+    const date = new Date()
+    date.setDate(date.getDate() - i)
+    const key = date.toISOString().slice(0, 10)
+    dayBuckets.push({
+      key,
+      label: date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      students_added: 0,
+      teachers_added: 0,
+    })
+  }
+  const bucketByKey = new Map(dayBuckets.map((b) => [b.key, b]))
+  students.forEach((s) => {
+    if (s.created_at >= windowStartIso) {
+      const bucket = bucketByKey.get(s.created_at.slice(0, 10))
+      if (bucket) bucket.students_added += 1
     }
-  }, [])
+  })
+  teachers.forEach((t) => {
+    if (t.created_at >= windowStartIso) {
+      const bucket = bucketByKey.get(t.created_at.slice(0, 10))
+      if (bucket) bucket.teachers_added += 1
+    }
+  })
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <Loader2 className="h-8 w-8 animate-spin" />
-      </div>
-    )
-  }
+  const recentActivity = dayBuckets.map((b) => ({
+    date: b.label,
+    students_added: b.students_added,
+    teachers_added: b.teachers_added,
+  }))
 
-  if (error) {
-    return (
-      <Alert variant="destructive">
-        <AlertTriangle className="h-4 w-4" />
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
-    )
-  }
+  // Compute real student count per class
+  const studentCountByClass = new Map<string, number>()
+  const studentClassMap = new Map<string, string | null>()
+  activeStudentsList.forEach((s) => {
+    studentClassMap.set(s.id, s.class_id)
+    if (s.class_id) {
+      studentCountByClass.set(s.class_id, (studentCountByClass.get(s.class_id) || 0) + 1)
+    }
+  })
 
-  if (!data) {
-    return <div>No data available</div>
-  }
+  const classDistribution = classes.map((cls) => ({
+    name: cls.stream ? `${cls.name} ${cls.stream}` : cls.name,
+    students: studentCountByClass.get(cls.id) || 0,
+  }))
+
+  // Resolve academic performance metrics for selected or current session
+  const requestedSessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined
+  const selectedSession =
+    sessions.find((s) => s.id === requestedSessionId) ||
+    sessions.find((s) => s.is_current) ||
+    sessions[0] ||
+    null
+
+  const studentIds = students.map((s) => s.id)
+  const { data: scoreRows } =
+    selectedSession && studentIds.length > 0
+      ? await adminSupabase
+          .from('scores')
+          .select('student_id, total_score, grade')
+          .eq('session_id', selectedSession.id)
+          .in('student_id', studentIds)
+      : { data: [] }
+
+  const scores = (scoreRows || []) as Array<{
+    student_id: string
+    total_score: number | null
+    grade: string | null
+  }>
+
+  const classAgg = new Map<string, { total: number; count: number }>()
+  const gradeBuckets: Record<string, number> = { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0 }
+  let totalScoreSum = 0
+  let totalScoreCount = 0
+
+  scores.forEach((row) => {
+    if (typeof row.total_score !== 'number') return
+    totalScoreSum += row.total_score
+    totalScoreCount += 1
+
+    const classId = studentClassMap.get(row.student_id)
+    if (classId) {
+      const curr = classAgg.get(classId) || { total: 0, count: 0 }
+      curr.total += row.total_score
+      curr.count += 1
+      classAgg.set(classId, curr)
+    }
+
+    const gradeVal = row.grade || calculateGrade(row.total_score)
+    if (gradeBuckets[gradeVal] !== undefined) {
+      gradeBuckets[gradeVal] += 1
+    } else {
+      gradeBuckets.F += 1
+    }
+  })
+
+  const overallAverage = totalScoreCount > 0 ? Number((totalScoreSum / totalScoreCount).toFixed(1)) : 0
+  const classNameMap = new Map(classes.map((c) => [c.id, c.stream ? `${c.name} ${c.stream}` : c.name]))
+  const classAverages = Array.from(classAgg.entries()).map(([cid, { total, count }]) => ({
+    name: classNameMap.get(cid) || 'Unknown',
+    average: Number((total / count).toFixed(1)),
+  }))
+  const gradeDistribution = Object.entries(gradeBuckets).map(([grade, count]) => ({ grade, count }))
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold">School Analytics</h1>
-        <p className="text-muted-foreground mt-2">Overview of your school's key metrics</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold">School Analytics</h1>
+          <p className="text-muted-foreground mt-2">
+            Live school population, academic performance, and staffing metrics
+            {selectedSession ? ` (${selectedSession.academic_year} • Term ${selectedSession.term})` : ''}
+          </p>
+        </div>
+
+        {sessions.length > 0 && (
+          <form method="get" className="flex items-center gap-2">
+            <select
+              name="sessionId"
+              defaultValue={selectedSession?.id}
+              className="rounded-md border border-input bg-background px-3 py-2 text-sm"
+            >
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.academic_year} • Term {s.term}
+                  {s.is_current ? ' (Current)' : ''}
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              className="rounded-md bg-blue-600 px-3 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              Apply
+            </button>
+          </form>
+        )}
       </div>
 
       {/* Key Metrics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium flex items-center gap-2">
@@ -250,9 +241,9 @@ export default function SchoolAdminAnalyticsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{data.totalStudents}</div>
+            <div className="text-2xl font-bold">{totalStudents}</div>
             <p className="text-xs text-muted-foreground mt-1">
-              {data.activeStudents} active, {data.inactiveStudents} inactive
+              {activeStudents} active, {inactiveStudents} inactive
             </p>
           </CardContent>
         </Card>
@@ -265,9 +256,9 @@ export default function SchoolAdminAnalyticsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{data.totalTeachers}</div>
+            <div className="text-2xl font-bold">{totalTeachers}</div>
             <p className="text-xs text-muted-foreground mt-1">
-              {data.classesWithoutTeacher} classes without teacher
+              {classesWithoutTeacher} classes without class teacher
             </p>
           </CardContent>
         </Card>
@@ -276,13 +267,28 @@ export default function SchoolAdminAnalyticsPage() {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-medium flex items-center gap-2">
               <BookOpen className="h-4 w-4 text-purple-500" />
-              Classes
+              Classes & Subjects
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{data.totalClasses}</div>
+            <div className="text-2xl font-bold">{totalClasses}</div>
             <p className="text-xs text-muted-foreground mt-1">
-              Avg {data.averageClassSize} students per class
+              Avg {averageClassSize} students/class • {totalSubjects || 0} subjects
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-medium flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-indigo-500" />
+              Overall Average
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{overallAverage}%</div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Across {totalScoreCount} recorded score{totalScoreCount === 1 ? '' : 's'}
             </p>
           </CardContent>
         </Card>
@@ -295,99 +301,50 @@ export default function SchoolAdminAnalyticsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{data.totalSessions}</div>
+            <div className="text-2xl font-bold">{totalSessions}</div>
             <p className="text-xs text-muted-foreground mt-1">
-              {data.activeSessions} currently active
+              {activeSessions} currently active
             </p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent Activity (7 Days)</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <LineChart data={data.recentActivity}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="date" />
-                <YAxis />
-                <Tooltip />
-                <Legend />
-                <Line 
-                  type="monotone" 
-                  dataKey="students_added" 
-                  stroke="#3b82f6" 
-                  name="Students Added"
-                />
-                <Line 
-                  type="monotone" 
-                  dataKey="teachers_added" 
-                  stroke="#10b981" 
-                  name="Teachers Added"
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
+      {/* Real Recharts Visualizations */}
+      <AnalyticsCharts
+        data={{
+          recentActivity,
+          classDistribution,
+          genderDistribution,
+          classAverages,
+          gradeDistribution,
+        }}
+      />
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Gender Distribution</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <PieChart>
-                <Pie
-                  data={data.genderDistribution}
-                  cx="50%"
-                  cy="50%"
-                  labelLine={false}
-                  outerRadius={80}
-                  fill="#8884d8"
-                  dataKey="value"
-                >
-                  {data.genderDistribution.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-                <Legend />
-              </PieChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Class Distribution */}
+      {/* Grade Distribution Summary */}
       <Card>
         <CardHeader>
-          <CardTitle>Class Distribution</CardTitle>
-          <CardDescription>Student count by class</CardDescription>
+          <CardTitle>Grade Distribution</CardTitle>
+          <CardDescription>Breakdown of recorded grades in the selected session</CardDescription>
         </CardHeader>
         <CardContent>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={data.classDistribution}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="name" />
-              <YAxis />
-              <Tooltip />
-              <Bar dataKey="students" fill="#3b82f6" name="Students" />
-            </BarChart>
-          </ResponsiveContainer>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+            {gradeDistribution.map((g) => (
+              <div key={g.grade} className="rounded-lg border p-3 text-center">
+                <p className="text-xs text-muted-foreground">Grade {g.grade}</p>
+                <p className="text-xl font-bold mt-1">{g.count}</p>
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
 
       {/* Alerts for potential issues */}
-      {(data.classesWithoutTeacher > 0 || data.studentsWithoutClass > 0) && (
+      {(classesWithoutTeacher > 0 || studentsWithoutClass > 0) && (
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
           <AlertDescription>
-            {data.classesWithoutTeacher > 0 && `${data.classesWithoutTeacher} classes have no teacher assigned. `}
-            {data.studentsWithoutClass > 0 && `${data.studentsWithoutClass} students are not assigned to any class.`}
+            {classesWithoutTeacher > 0 && `${classesWithoutTeacher} classes have no class teacher assigned. `}
+            {studentsWithoutClass > 0 && `${studentsWithoutClass} active students are not assigned to any class.`}
           </AlertDescription>
         </Alert>
       )}

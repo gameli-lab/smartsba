@@ -1,8 +1,8 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { requireSchoolAdmin } from '@/lib/auth-guards'
-import { createServerComponentClient } from '@/lib/supabase'
+import { requireSchoolAdminContext } from '@/lib/auth-guards'
+import { logAssumptionAwareAudit } from '@/lib/audit'
 import { AcademicSession, AcademicTerm } from '@/types'
 
 interface CreateAcademicSessionInput {
@@ -24,9 +24,7 @@ interface UpdateAcademicSessionInput extends CreateAcademicSessionInput {
  */
 export async function createAcademicSession(input: CreateAcademicSessionInput) {
   try {
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
-    const supabase = await createServerComponentClient()
+    const { actorUser, schoolId, supabase, adminSupabase } = await requireSchoolAdminContext()
 
     // Validate inputs
     if (!input.academic_year || !input.term || !input.start_date || !input.end_date) {
@@ -60,28 +58,14 @@ export async function createAcademicSession(input: CreateAcademicSessionInput) {
       .eq('school_id', schoolId)
       .eq('academic_year', input.academic_year)
       .eq('term', input.term)
-      .single()
+      .maybeSingle()
 
     if (existing) {
       return { success: false, error: `Session for ${input.academic_year} Term ${input.term} already exists` }
     }
 
-    // If setting as current, first unset all other current sessions
-    if (input.isCurrent) {
-      const { error: unsetError } = await supabase
-        .from('academic_sessions')
-        .update({ is_current: false })
-        .eq('school_id', schoolId)
-        .eq('is_current', true)
-
-      if (unsetError) {
-        console.error('Error unsetting current sessions:', unsetError)
-        return { success: false, error: `Failed to unset previous current session: ${unsetError.message}` }
-      }
-    }
-
-    // Create session
-    const { error } = await supabase
+    // Insert with is_current: false first so a failed insert never leaves the school without an active session
+    const { data: created, error } = await (supabase as any)
       .from('academic_sessions')
       .insert({
         school_id: schoolId,
@@ -91,15 +75,37 @@ export async function createAcademicSession(input: CreateAcademicSessionInput) {
         end_date: input.end_date,
         vacation_date: input.vacation_date || null,
         reopening_date: input.reopening_date || null,
-        is_current: input.isCurrent ?? false,
+        is_current: false,
       })
+      .select('id')
+      .single()
 
-    if (error) {
+    if (error || !created?.id) {
       console.error('Error creating academic session:', error)
       return { success: false, error: 'Failed to create academic session' }
     }
 
+    if (input.isCurrent) {
+      const { error: switchError } = await (supabase as any).rpc('set_current_academic_session', {
+        p_school_id: schoolId,
+        p_session_id: created.id,
+      })
+
+      if (switchError) {
+        console.error('Error activating new academic session:', switchError)
+        return { success: false, error: 'Session created, but failed to set it as current' }
+      }
+    }
+
+    await logAssumptionAwareAudit(adminSupabase, actorUser.id, 'academic_session_created', 'session', created.id, {
+      schoolId,
+      academicYear: input.academic_year,
+      term: input.term,
+      isCurrent: Boolean(input.isCurrent),
+    })
+
     revalidatePath('/school-admin/academic-sessions')
+    revalidatePath('/school-admin')
     return { success: true }
   } catch (error) {
     console.error('Error in createAcademicSession:', error)
@@ -112,9 +118,7 @@ export async function createAcademicSession(input: CreateAcademicSessionInput) {
  */
 export async function updateAcademicSession(input: UpdateAcademicSessionInput) {
   try {
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
-    const supabase = await createServerComponentClient()
+    const { actorUser, schoolId, supabase, adminSupabase } = await requireSchoolAdminContext()
 
     // Validate inputs
     if (!input.id || !input.academic_year || !input.term || !input.start_date || !input.end_date) {
@@ -150,7 +154,7 @@ export async function updateAcademicSession(input: UpdateAcademicSessionInput) {
     }
 
     // Update session
-    const { error } = await supabase
+    const { error } = await (supabase as any)
       .from('academic_sessions')
       .update({
         academic_year: input.academic_year,
@@ -162,13 +166,21 @@ export async function updateAcademicSession(input: UpdateAcademicSessionInput) {
         updated_at: new Date().toISOString(),
       })
       .eq('id', input.id)
+      .eq('school_id', schoolId)
 
     if (error) {
       console.error('Error updating academic session:', error)
       return { success: false, error: 'Failed to update academic session' }
     }
 
+    await logAssumptionAwareAudit(adminSupabase, actorUser.id, 'academic_session_updated', 'session', input.id, {
+      schoolId,
+      academicYear: input.academic_year,
+      term: input.term,
+    })
+
     revalidatePath('/school-admin/academic-sessions')
+    revalidatePath('/school-admin')
     return { success: true }
   } catch (error) {
     console.error('Error in updateAcademicSession:', error)
@@ -177,23 +189,20 @@ export async function updateAcademicSession(input: UpdateAcademicSessionInput) {
 }
 
 /**
- * Set a session as current (and unset others)
+ * Set a session as current (and unset others atomically via RPC)
  */
 export async function setCurrentSession(sessionId: string) {
   try {
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
-    const supabase = await createServerComponentClient()
+    const { actorUser, schoolId, supabase, adminSupabase } = await requireSchoolAdminContext()
 
-    // Verify ownership
     // Verify ownership
     const { data: session } = await supabase
       .from('academic_sessions')
-      .select('id, school_id, is_current')
+      .select('id, school_id, is_current, academic_year, term')
       .eq('id', sessionId)
       .single()
 
-    const typedSession = session as Pick<AcademicSession, 'id' | 'school_id'> & { is_current: boolean } | null
+    const typedSession = session as (Pick<AcademicSession, 'id' | 'school_id' | 'academic_year' | 'term'> & { is_current: boolean }) | null
 
     if (!typedSession || typedSession.school_id !== schoolId) {
       return { success: false, error: 'Session not found' }
@@ -204,28 +213,21 @@ export async function setCurrentSession(sessionId: string) {
       return { success: true }
     }
 
-    // Unset all current sessions for this school
-    const { error: unsetError } = await supabase
-      .from('academic_sessions')
-      .update({ is_current: false })
-      .eq('school_id', schoolId)
-      .eq('is_current', true)
+    const { error: rpcError } = await (supabase as any).rpc('set_current_academic_session', {
+      p_school_id: schoolId,
+      p_session_id: sessionId,
+    })
 
-    if (unsetError) {
-      console.error('Error unsetting current sessions:', unsetError)
-      return { success: false, error: `Failed to unset previous current session: ${unsetError.message}` }
+    if (rpcError) {
+      console.error('Error switching current session:', rpcError)
+      return { success: false, error: `Failed to set current session: ${rpcError.message}` }
     }
 
-    // Set the selected session as current
-    const { error: setError } = await supabase
-      .from('academic_sessions')
-      .update({ is_current: true, updated_at: new Date().toISOString() })
-      .eq('id', sessionId)
-
-    if (setError) {
-      console.error('Error setting current session:', setError)
-      return { success: false, error: 'Failed to set current session' }
-    }
+    await logAssumptionAwareAudit(adminSupabase, actorUser.id, 'academic_session_activated', 'session', sessionId, {
+      schoolId,
+      academicYear: typedSession.academic_year,
+      term: typedSession.term,
+    })
 
     revalidatePath('/school-admin/academic-sessions')
     revalidatePath('/school-admin')
@@ -237,22 +239,20 @@ export async function setCurrentSession(sessionId: string) {
 }
 
 /**
- * Delete an academic session
+ * Delete an academic session (only if no dependent academic records exist)
  */
 export async function deleteAcademicSession(sessionId: string) {
   try {
-    const { profile } = await requireSchoolAdmin()
-    const schoolId = profile.school_id
-    const supabase = await createServerComponentClient()
+    const { actorUser, schoolId, supabase, adminSupabase } = await requireSchoolAdminContext()
 
     // Verify ownership
     const { data: session } = await supabase
       .from('academic_sessions')
-      .select('id, school_id, is_current')
+      .select('id, school_id, is_current, academic_year, term')
       .eq('id', sessionId)
       .single()
 
-    const typedSession = session as Pick<AcademicSession, 'id' | 'school_id' | 'is_current'> | null
+    const typedSession = session as Pick<AcademicSession, 'id' | 'school_id' | 'is_current' | 'academic_year' | 'term'> | null
 
     if (!typedSession || typedSession.school_id !== schoolId) {
       return { success: false, error: 'Session not found' }
@@ -263,20 +263,39 @@ export async function deleteAcademicSession(sessionId: string) {
       return { success: false, error: 'Cannot delete the current active session' }
     }
 
-    // TODO: Check if session has associated data (scores, reports, etc.)
-    // For now, we allow deletion
+    // Guard against cascading deletion of historical academic data
+    const [{ count: scoreCount }, { count: attendanceCount }, { count: remarkCount }] = await Promise.all([
+      adminSupabase.from('scores').select('id', { count: 'exact', head: true }).eq('session_id', sessionId),
+      adminSupabase.from('attendance').select('id', { count: 'exact', head: true }).eq('session_id', sessionId),
+      adminSupabase.from('class_teacher_remarks').select('id', { count: 'exact', head: true }).eq('session_id', sessionId),
+    ])
+
+    if ((scoreCount || 0) > 0 || (attendanceCount || 0) > 0 || (remarkCount || 0) > 0) {
+      return {
+        success: false,
+        error: 'Cannot delete a session that already has recorded scores, attendance, or remarks.',
+      }
+    }
 
     const { error } = await supabase
       .from('academic_sessions')
       .delete()
       .eq('id', sessionId)
+      .eq('school_id', schoolId)
 
     if (error) {
       console.error('Error deleting academic session:', error)
       return { success: false, error: 'Failed to delete academic session' }
     }
 
+    await logAssumptionAwareAudit(adminSupabase, actorUser.id, 'academic_session_deleted', 'session', sessionId, {
+      schoolId,
+      academicYear: typedSession.academic_year,
+      term: typedSession.term,
+    })
+
     revalidatePath('/school-admin/academic-sessions')
+    revalidatePath('/school-admin')
     return { success: true }
   } catch (error) {
     console.error('Error in deleteAcademicSession:', error)

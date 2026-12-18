@@ -363,6 +363,48 @@ export interface ClassSubject {
   updated_at: string
 }
 
+// School-level settings override entity (migration 043)
+export interface SchoolSettings {
+  school_id: string
+  grading_scheme: 'default' | 'custom'
+  ca_weight: number
+  exam_weight: number
+  show_positions: boolean
+  show_promotion_term3: boolean
+  report_template: 'standard' | 'compact'
+  qr_verification: boolean
+  enable_exports: boolean
+  result_visibility: 'parent_enabled' | 'published_only' | 'restricted'
+  updated_by?: string | null
+  updated_at: string
+}
+
+// Results lifecycle status per class and session (migration 043)
+export type ResultsLifecycleStatus = 'draft' | 'locked' | 'published'
+
+export interface ResultsPublicationStatus {
+  id: string
+  school_id: string
+  session_id: string
+  class_id: string
+  status: ResultsLifecycleStatus
+  updated_by?: string | null
+  updated_at: string
+}
+
+// Audit Log entry (migrations 014 & 042)
+export interface AuditLogEntry {
+  id: string
+  actor_user_id: string
+  actor_role: UserRole
+  action_type: string
+  entity_type: string
+  entity_id?: string | null
+  school_id?: string | null
+  metadata?: Record<string, unknown> | null
+  created_at: string
+}
+
 // API Response Types
 export interface ApiResponse<T = unknown> {
   success: boolean
