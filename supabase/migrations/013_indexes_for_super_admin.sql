@@ -4,6 +4,9 @@
 -- 3) btree index on created_at for pagination
 -- 4) composite index on (school_id, role) for filters
 
+ALTER TABLE public.user_profiles
+  ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'active';
+
 -- Create extension if not exists (safe for environments where already present)
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 

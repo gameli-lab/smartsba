@@ -81,6 +81,19 @@ function validateSchoolPayload(payload: CreateSchoolBody): string | null {
   return null
 }
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error) return error.message
+  if (
+    error !== null &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string'
+  ) {
+    return error.message
+  }
+  return fallback
+}
+
 function getSchoolInsertErrorMessage(error: { code?: string; message?: string }): string {
   switch (error.code) {
     case '42703':
@@ -161,7 +174,7 @@ export async function POST(request: Request) {
       provision = await provisionSchoolAcademicStructure(insertedSchool.id)
     } catch (error) {
       console.error(`Academic setup failed for school ${insertedSchool.id}:`, error)
-      setupWarning = 'academic setup did not complete. The school was created; check server logs before retrying setup.'
+      setupWarning = `academic setup failed: ${getErrorMessage(error, 'unknown database error')}. The school was created; check server logs before retrying setup.`
     }
 
     let adminCredentials: Awaited<ReturnType<typeof provisionSchoolAdminAccount>> | null = null
@@ -179,7 +192,7 @@ export async function POST(request: Request) {
           actorUserId: auth.actorUserId,
         })
       } catch (error) {
-        onboardingWarning = error instanceof Error ? error.message : 'Failed to create school admin account'
+        onboardingWarning = getErrorMessage(error, 'Failed to create school admin account')
         console.error('School admin onboarding failed:', error)
       }
     }

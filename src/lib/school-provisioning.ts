@@ -29,21 +29,27 @@ export async function provisionSchoolAcademicStructure(schoolId: string): Promis
     { p_school_id: schoolId }
   )
 
-  if (classError) throw classError
+  if (classError) {
+    throw new Error(`generate_school_classes failed (${classError.code}): ${classError.message}`)
+  }
 
   const { data: settingsData, error: settingsError } = await admin.rpc(
     'seed_school_subject_settings',
     { p_school_id: schoolId }
   )
 
-  if (settingsError) throw settingsError
+  if (settingsError) {
+    throw new Error(`seed_school_subject_settings failed (${settingsError.code}): ${settingsError.message}`)
+  }
 
   const { data: classSubjectsData, error: classSubjectsError } = await admin.rpc(
     'seed_class_subjects_from_settings',
     { p_school_id: schoolId }
   )
 
-  if (classSubjectsError) throw classSubjectsError
+  if (classSubjectsError) {
+    throw new Error(`seed_class_subjects_from_settings failed (${classSubjectsError.code}): ${classSubjectsError.message}`)
+  }
 
   const generatedClasses = Number((classData as Array<{ created_count: number }> | null)?.[0]?.created_count ?? 0)
   const seededSubjectSettings = Number((settingsData as Array<{ created_count: number }> | null)?.[0]?.created_count ?? 0)
