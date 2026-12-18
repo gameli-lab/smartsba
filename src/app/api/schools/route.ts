@@ -85,8 +85,15 @@ function getSchoolInsertErrorMessage(error: { code?: string; message?: string })
   switch (error.code) {
     case '42703':
       return 'The database is missing the current school fields. Apply migration 033_school_academics_and_subject_configuration.sql, then retry.'
-    case 'PGRST204':
-      return "Supabase's API schema cache cannot find a school field. Verify the app's NEXT_PUBLIC_SUPABASE_URL points to the same project where migration 033_school_academics_and_subject_configuration.sql was applied. If it does, run `NOTIFY pgrst, 'reload schema';` in that project's SQL Editor, then retry."
+    case 'PGRST204': {
+      const missingColumn = error.message?.match(
+        /Could not find the '([^']+)' column of '([^']+)' in the schema cache/
+      )
+      const missingField = missingColumn
+        ? `Column "${missingColumn[1]}" on table "${missingColumn[2]}" is missing from the API schema cache.`
+        : 'A field is missing from the API schema cache.'
+      return `${missingField} Verify the app's NEXT_PUBLIC_SUPABASE_URL points to the same project where migration 033_school_academics_and_subject_configuration.sql was applied. If it does, run \`NOTIFY pgrst, 'reload schema';\` in that project's SQL Editor, then retry.`
+    }
     case '23514':
       return 'The school settings violate a database constraint. Check the education levels and stream configuration.'
     case '23505':
