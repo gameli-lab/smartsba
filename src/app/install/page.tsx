@@ -35,8 +35,9 @@ export default function InstallPage() {
       <aside className="rounded-xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-950 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">
         <h2 className="font-semibold">Using SmartSBA offline</h2>
         <p className="mt-2">
-          The offline screen is available, but school data and form entry still
-          require a connection. Changes are not submitted while offline.
+          Previously viewed dashboards and records can be available as read-only
+          snapshots on this device. Cached information may be out of date. New
+          views and all data changes still require an internet connection.
         </p>
       </aside>
     </section>

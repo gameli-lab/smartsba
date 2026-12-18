@@ -1,6 +1,6 @@
 'use strict'
 
-const CACHE_NAME = 'smartsba-pwa-v2'
+const CACHE_NAME = 'smartsba-pwa-v3'
 const CACHE_PREFIX = 'smartsba-pwa-'
 const OFFLINE_URL = '/offline.html'
 
@@ -39,7 +39,15 @@ self.addEventListener('fetch', (event) => {
     fetch(request).catch(async () => {
       const cache = await caches.open(CACHE_NAME)
       const offlinePage = await cache.match(OFFLINE_URL)
-      if (offlinePage) return offlinePage
+      if (offlinePage) {
+        const route = `${requestUrl.pathname}${requestUrl.search}`
+        const encodedRoute = encodeURIComponent(route)
+        const html = (await offlinePage.text()).replace('__SMARTSBA_OFFLINE_ROUTE__', encodedRoute)
+        return new Response(html, {
+          status: 200,
+          headers: offlinePage.headers,
+        })
+      }
       return new Response('SmartSBA is offline. Reconnect and try again.', {
         status: 503,
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },

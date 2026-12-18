@@ -62,9 +62,51 @@
         outline: 3px solid #fbbf24;
         outline-offset: 3px;
       }
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 0.75rem;
+      }
+
+      button {
+        margin-top: 0.75rem;
+        border: 1px solid #64748b;
+        border-radius: 0.5rem;
+        background: #fff;
+        color: #0f172a;
+        padding: 0.75rem 1rem;
+        font: inherit;
+        font-weight: 600;
+      }
+
+      button:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #fbbf24;
+        outline-offset: 3px;
+      }
+
+      #saved-content {
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+        text-align: left;
+        font: inherit;
+        line-height: 1.6;
+      }
+
+      #saved-list {
+        padding-inline-start: 1.25rem;
+        text-align: left;
+      }
+
+      #saved-list a {
+        margin-top: 0.5rem;
+      }
     </style>
   </head>
-  <body>
+  <body data-offline-route="__SMARTSBA_OFFLINE_ROUTE__">
     <main>
       <svg aria-hidden="true" focusable="false" viewBox="0 0 512 512">
         <rect width="512" height="512" rx="112" fill="#1d4ed8"/>
@@ -74,9 +116,156 @@
         <path d="M155 190c31 1 57 8 78 21M155 230c31 1 57 8 78 21M357 190c-31 1-57 8-78 21M357 230c-31 1-57 8-78 21" fill="none" stroke="#1d4ed8" stroke-linecap="round" stroke-width="10"/>
         <path d="M256 118v36M238 136h36" fill="none" stroke="#fbbf24" stroke-linecap="round" stroke-width="14"/>
       </svg>
-      <h1>You’re offline</h1>
-      <p>Reconnect to SmartSBA to continue. Entry and changes are unavailable while offline.</p>
-      <a href="/">Try again</a>
+      <h1 id="offline-title">You’re offline</h1>
+      <p id="offline-status" role="status" aria-live="polite">Only saved views can be opened offline. Changes are unavailable until you reconnect.</p>
+      <section id="saved-view" hidden>
+        <p id="saved-time"></p>
+        <pre id="saved-content"></pre>
+      </section>
+      <section id="saved-list-section" hidden>
+        <h2>Saved views on this device</h2>
+        <ul id="saved-list"></ul>
+      </section>
+      <div class="actions">
+        <a href="/">Try again</a>
+        <button id="clear-offline-data" type="button">Clear saved offline data</button>
+      </div>
     </main>
+    <script>
+      (() => {
+        const DB_NAME = 'smartsba-offline-data'
+        const STORE = 'snapshots'
+        const IDENTITY_KEY = 'smartsba-offline-identity'
+        const routeValue = document.body.dataset.offlineRoute || ''
+        let route = window.location.pathname + window.location.search
+        try { if (routeValue) route = decodeURIComponent(routeValue) } catch {}
+
+        const status = document.getElementById('offline-status')
+        const snapshotSection = document.getElementById('saved-view')
+        const snapshotTitle = document.getElementById('offline-title')
+        const snapshotTime = document.getElementById('saved-time')
+        const snapshotContent = document.getElementById('saved-content')
+        const listSection = document.getElementById('saved-list-section')
+        const list = document.getElementById('saved-list')
+
+        const openDb = () => new Promise((resolve, reject) => {
+          if (!('indexedDB' in window)) return reject(new Error('Offline storage is unavailable.'))
+          const request = indexedDB.open(DB_NAME, 1)
+          request.onupgradeneeded = () => {
+            const store = request.result.createObjectStore(STORE, { keyPath: 'id' })
+            store.createIndex('userId', 'userId', { unique: false })
+          }
+          request.onsuccess = () => resolve(request.result)
+          request.onerror = () => reject(request.error)
+        })
+
+        const identity = (() => {
+          try {
+            const value = JSON.parse(localStorage.getItem(IDENTITY_KEY) || 'null')
+            return value &&
+              typeof value.userId === 'string' &&
+              typeof value.schoolId === 'string' &&
+              typeof value.role === 'string' &&
+              typeof value.sessionExpiresAt === 'number'
+              ? value
+              : null
+          } catch { return null }
+        })()
+
+        const showList = (items) => {
+          const available = items.filter((item) =>
+            item.expiresAt > Date.now() &&
+            item.schemaVersion === 1 &&
+            item.schoolId === identity.schoolId &&
+            item.role === identity.role
+          )
+          if (!available.length) return
+          list.replaceChildren()
+          for (const item of available) {
+            let target
+            try {
+              target = new URL(item.route, window.location.origin)
+              if (target.origin !== window.location.origin || !item.route.startsWith('/')) continue
+            } catch { continue }
+            const li = document.createElement('li')
+            const link = document.createElement('a')
+            link.href = target.href
+            link.textContent = `${item.title || item.route} — ${new Date(item.cachedAt).toLocaleString()}`
+            li.append(link)
+            list.append(li)
+          }
+          listSection.hidden = false
+        }
+
+        const loadSnapshots = async () => {
+          if (!identity) {
+            status.textContent = 'No signed-in user is available for saved offline views. Reconnect to sign in.'
+            return
+          }
+          if (identity.sessionExpiresAt <= Date.now()) {
+            status.textContent = 'Your saved sign-in session has expired. Reconnect to SmartSBA before opening saved views.'
+            return
+          }
+          const database = await openDb()
+          try {
+            const transaction = database.transaction(STORE, 'readonly')
+            const store = transaction.objectStore(STORE)
+            const request = store.index('userId').getAll(identity.userId)
+            const items = await new Promise((resolve, reject) => {
+              request.onsuccess = () => resolve(request.result)
+              request.onerror = () => reject(request.error)
+            })
+            const available = items.filter((item) =>
+              item.expiresAt > Date.now() &&
+              item.schemaVersion === 1 &&
+              item.schoolId === identity.schoolId &&
+              item.role === identity.role
+            )
+            const current = available.find((item) => item.route === route)
+            showList(available)
+            if (!current) {
+              status.textContent = available.length
+                ? 'This page has no saved view. You can open a previously viewed dashboard or record below.'
+                : 'There are no saved views for this account on this device. Reconnect and visit a dashboard or record first.'
+              return
+            }
+            snapshotTitle.textContent = current.title || 'Saved view'
+            snapshotTime.textContent = `Last updated ${new Date(current.cachedAt).toLocaleString()}. This information may be out of date.`
+            snapshotContent.textContent = current.content
+            snapshotSection.hidden = false
+            status.textContent = 'Showing a read-only copy saved on this device.'
+          } finally {
+            database.close()
+          }
+        }
+
+        void loadSnapshots().catch(() => {
+          status.textContent = 'Saved offline views could not be opened. Reconnect to SmartSBA and try again.'
+        })
+
+        document.getElementById('clear-offline-data').addEventListener('click', async (event) => {
+          const button = event.currentTarget
+          button.disabled = true
+          try {
+            localStorage.removeItem(IDENTITY_KEY)
+            const database = await openDb()
+            const transaction = database.transaction(STORE, 'readwrite')
+            transaction.objectStore(STORE).clear()
+            await new Promise((resolve, reject) => {
+              transaction.oncomplete = resolve
+              transaction.onerror = () => reject(transaction.error)
+            })
+            database.close()
+            snapshotSection.hidden = true
+            listSection.hidden = true
+            status.textContent = 'Saved offline views were cleared from this device.'
+          } catch {
+            status.textContent = 'Unable to clear offline views from this device.'
+          } finally {
+            button.disabled = false
+          }
+        })
+      })()
+    </script>
   </body>
 </html>

@@ -16,7 +16,10 @@ type WorkerEvent = {
 
 describe('SmartSBA service worker', () => {
   const listeners = new Map<string, (event: WorkerEvent) => void>()
-  const offlineResponse = new Response('offline page')
+  const offlineResponse = new Response(
+    '<body data-offline-route="__SMARTSBA_OFFLINE_ROUTE__"></body>',
+    { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+  )
   const cache = {
     add: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
     match: jest.fn<() => Promise<Response>>().mockResolvedValue(offlineResponse),
@@ -59,7 +62,7 @@ describe('SmartSBA service worker', () => {
     listeners.get('install')?.({ waitUntil })
 
     await expect(waitUntil.mock.calls[0][0]).resolves.toBeUndefined()
-    expect(cacheApi.open).toHaveBeenCalledWith('smartsba-pwa-v2')
+    expect(cacheApi.open).toHaveBeenCalledWith('smartsba-pwa-v3')
     expect(cache.add).toHaveBeenCalledWith('/offline.html')
     expect(worker.skipWaiting).not.toHaveBeenCalled()
   })
@@ -90,8 +93,10 @@ describe('SmartSBA service worker', () => {
       respondWith,
     })
 
-    await expect(respondWith.mock.calls[0][0]).resolves.toBe(offlineResponse)
-    expect(cacheApi.open).toHaveBeenCalledWith('smartsba-pwa-v2')
+    const fallback = await respondWith.mock.calls[0][0] as Response
+    expect(fallback.status).toBe(200)
+    expect(await fallback.text()).toContain('data-offline-route="%2Fteacher"')
+    expect(cacheApi.open).toHaveBeenCalledWith('smartsba-pwa-v3')
     expect(cache.match).toHaveBeenCalledWith('/offline.html')
     expect(cache.add).not.toHaveBeenCalled()
   })

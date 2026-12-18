@@ -18,14 +18,21 @@ interface OnlineStatusProviderProps {
 export function OnlineStatusProvider({ children }: OnlineStatusProviderProps) {
   const [status, setStatus] = useState<ConnectionStatus>('checking')
   const [dataEntryPage, setDataEntryPage] = useState(false)
+  const [promptDismissed, setPromptDismissed] = useState(false)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const probeInFlightRef = useRef(false)
 
   const hasDataEntryForm = useCallback(() => {
     return Array.from(document.forms).some((form) => {
       if (form.getClientRects().length === 0) return false
-      // Search and filter forms can remain usable as read-only navigation.
-      if (form.method.toLowerCase() === 'get' && !form.hasAttribute('data-autosave-mode')) return false
+      // Search and filter forms are navigation, not data entry.
+      const isSearchForm = Boolean(form.closest('search')) || form.getAttribute('role') === 'search'
+      const explicitGet = form.getAttribute('method')?.toLowerCase() === 'get'
+      if (
+        isSearchForm ||
+        form.getAttribute('data-offline-mode') === 'read' ||
+        (explicitGet && !form.hasAttribute('data-autosave-mode'))
+      ) return false
       return Boolean(form.querySelector('input:not([type="hidden"]), select, textarea'))
     })
   }, [])
@@ -58,6 +65,7 @@ export function OnlineStatusProvider({ children }: OnlineStatusProviderProps) {
   useEffect(() => {
     const handleOffline = () => {
       setDataEntryPage(hasDataEntryForm())
+      setPromptDismissed(false)
       setStatus('offline')
     }
     const handleOnline = () => void checkConnection()
@@ -82,28 +90,32 @@ export function OnlineStatusProvider({ children }: OnlineStatusProviderProps) {
     const dialog = dialogRef.current
     if (!dialog) return
 
-    if (status === 'offline' && dataEntryPage && !dialog.open) {
+    if (status === 'offline' && dataEntryPage && !promptDismissed && !dialog.open) {
       dialog.showModal()
     } else if (status === 'online' && dialog.open) {
       dialog.close()
     }
-  }, [status, dataEntryPage])
+  }, [status, dataEntryPage, promptDismissed])
 
   useEffect(() => {
     if (status !== 'offline') return
 
     const disableFormControls = () => {
-      document.querySelectorAll<HTMLFormElement>('form').forEach((form) => {
-        form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
-          'input, select, textarea, button'
-        ).forEach((control) => {
-          if (control instanceof HTMLButtonElement && control.type === 'button') return
-          if (control.dataset.offlineDisabled === 'true') return
-          if (control.disabled) return
-          control.disabled = true
+      document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement>(
+        'input, select, textarea, button'
+      ).forEach((control) => {
+        if (control.dataset.offlineAllowed === 'true' || control.dataset.offlineDisabled === 'true') return
+        if (control.disabled) return
+        control.disabled = true
+        control.dataset.offlineDisabled = 'true'
+      })
+      document.querySelectorAll<HTMLElement>('[role="button"], [role="menuitem"]')
+        .forEach((control) => {
+          if (control.dataset.offlineAllowed === 'true' || control.dataset.offlineDisabled === 'true') return
+          control.dataset.offlineOriginalAriaDisabled = control.getAttribute('aria-disabled') ?? '__unset__'
+          control.setAttribute('aria-disabled', 'true')
           control.dataset.offlineDisabled = 'true'
         })
-      })
     }
 
     const blockSubmission = (event: Event) => {
@@ -112,8 +124,18 @@ export function OnlineStatusProvider({ children }: OnlineStatusProviderProps) {
       setDataEntryPage(true)
     }
 
+    const blockCustomControl = (event: Event) => {
+      if (!(event.target instanceof Element)) return
+      const control = event.target.closest<HTMLElement>('[role="button"], [role="menuitem"]')
+      if (!control || control.dataset.offlineAllowed === 'true') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
+
     disableFormControls()
     document.addEventListener('submit', blockSubmission, true)
+    document.addEventListener('click', blockCustomControl, true)
+    document.addEventListener('keydown', blockCustomControl, true)
     const observer = new MutationObserver(() => {
       disableFormControls()
       if (hasDataEntryForm()) setDataEntryPage(true)
@@ -123,9 +145,15 @@ export function OnlineStatusProvider({ children }: OnlineStatusProviderProps) {
     return () => {
       observer.disconnect()
       document.removeEventListener('submit', blockSubmission, true)
+      document.removeEventListener('click', blockCustomControl, true)
+      document.removeEventListener('keydown', blockCustomControl, true)
       document.querySelectorAll<HTMLElement>('[data-offline-disabled="true"]').forEach((control) => {
         if ('disabled' in control) (control as HTMLButtonElement).disabled = false
+        const originalAriaDisabled = control.dataset.offlineOriginalAriaDisabled
+        if (originalAriaDisabled === '__unset__') control.removeAttribute('aria-disabled')
+        else if (originalAriaDisabled !== undefined) control.setAttribute('aria-disabled', originalAriaDisabled)
         delete control.dataset.offlineDisabled
+        delete control.dataset.offlineOriginalAriaDisabled
       })
     }
   }, [status, hasDataEntryForm])
@@ -164,8 +192,19 @@ export function OnlineStatusProvider({ children }: OnlineStatusProviderProps) {
             You’re offline
           </h1>
           <p id="connection-dialog-description" className="text-sm text-muted-foreground">
-            You need an internet connection to continue data entry. Your current page remains available to view; reconnect to resume changes.
+            You need an internet connection to continue data entry. Your current page remains available to view. Reconnect before submitting changes.
           </p>
+          <button
+            type="button"
+            data-offline-allowed="true"
+            onClick={() => {
+              setPromptDismissed(true)
+              dialogRef.current?.close()
+            }}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+          >
+            Continue viewing
+          </button>
         </section>
       </dialog>
     </ConnectionStatusContext.Provider>

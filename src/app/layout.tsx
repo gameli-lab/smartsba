@@ -8,6 +8,7 @@ import { SessionTimeoutProvider } from "@/components/providers/session-timeout-p
 import { OnlineStatusProvider } from "@/components/providers/online-status-provider";
 import { FormAutosaveProvider } from "@/components/providers/form-autosave-provider";
 import { PwaServiceWorker } from "@/components/providers/pwa-service-worker";
+import { OfflineSnapshotProvider } from "@/components/providers/offline-snapshot-provider";
 import { getSessionTimeoutMinutes } from "@/lib/session-timeout";
 
 export const dynamic = 'force-dynamic'
@@ -69,11 +70,13 @@ export default async function RootLayout({
           <PwaServiceWorker />
           <ThemeProvider>
             <SessionTimeoutProvider timeoutMinutes={sessionTimeoutMinutes}>
-              <GlobalHeader />
-              <main className="flex-1">
-                <FormAutosaveProvider>{children}</FormAutosaveProvider>
-              </main>
-              <GlobalFooter />
+              <OfflineSnapshotProvider>
+                <GlobalHeader />
+                <main className="flex-1">
+                  <FormAutosaveProvider>{children}</FormAutosaveProvider>
+                </main>
+                <GlobalFooter />
+              </OfflineSnapshotProvider>
             </SessionTimeoutProvider>
           </ThemeProvider>
         </OnlineStatusProvider>
