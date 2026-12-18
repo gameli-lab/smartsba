@@ -155,7 +155,14 @@ export async function POST(request: Request) {
       )
     }
 
-    const provision = await provisionSchoolAcademicStructure(insertedSchool.id)
+    let provision: Awaited<ReturnType<typeof provisionSchoolAcademicStructure>> | null = null
+    let setupWarning: string | null = null
+    try {
+      provision = await provisionSchoolAcademicStructure(insertedSchool.id)
+    } catch (error) {
+      console.error(`Academic setup failed for school ${insertedSchool.id}:`, error)
+      setupWarning = 'academic setup did not complete. The school was created; check server logs before retrying setup.'
+    }
 
     let adminCredentials: Awaited<ReturnType<typeof provisionSchoolAdminAccount>> | null = null
     let onboardingWarning: string | null = null
@@ -182,7 +189,7 @@ export async function POST(request: Request) {
         school: insertedSchool,
         setup: provision,
         admin_credentials: adminCredentials,
-        warning: onboardingWarning,
+        warning: [setupWarning, onboardingWarning].filter(Boolean).join(' ') || null,
       },
       { status: 201 }
     )

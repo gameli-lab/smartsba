@@ -24,14 +24,25 @@ function canAssignToClass(classLevel: number, subjectName: string): boolean {
 export async function provisionSchoolAcademicStructure(schoolId: string): Promise<ProvisionSchoolResult> {
   const admin = createAdminSupabaseClient()
 
-  const [{ data: classData, error: classError }, { data: settingsData, error: settingsError }, { data: classSubjectsData, error: classSubjectsError }] = await Promise.all([
-    admin.rpc('generate_school_classes', { p_school_id: schoolId }),
-    admin.rpc('seed_school_subject_settings', { p_school_id: schoolId }),
-    admin.rpc('seed_class_subjects_from_settings', { p_school_id: schoolId }),
-  ])
+  const { data: classData, error: classError } = await admin.rpc(
+    'generate_school_classes',
+    { p_school_id: schoolId }
+  )
 
   if (classError) throw classError
+
+  const { data: settingsData, error: settingsError } = await admin.rpc(
+    'seed_school_subject_settings',
+    { p_school_id: schoolId }
+  )
+
   if (settingsError) throw settingsError
+
+  const { data: classSubjectsData, error: classSubjectsError } = await admin.rpc(
+    'seed_class_subjects_from_settings',
+    { p_school_id: schoolId }
+  )
+
   if (classSubjectsError) throw classSubjectsError
 
   const generatedClasses = Number((classData as Array<{ created_count: number }> | null)?.[0]?.created_count ?? 0)
