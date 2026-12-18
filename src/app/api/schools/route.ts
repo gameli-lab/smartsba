@@ -84,8 +84,9 @@ function validateSchoolPayload(payload: CreateSchoolBody): string | null {
 function getSchoolInsertErrorMessage(error: { code?: string; message?: string }): string {
   switch (error.code) {
     case '42703':
-    case 'PGRST204':
       return 'The database is missing the current school fields. Apply migration 033_school_academics_and_subject_configuration.sql, then retry.'
+    case 'PGRST204':
+      return "Supabase's schema cache does not include the current school fields. In the SQL Editor for the same Supabase project, run `NOTIFY pgrst, 'reload schema';`, then retry. If it persists, verify migration 033_school_academics_and_subject_configuration.sql was applied to that project."
     case '23514':
       return 'The school settings violate a database constraint. Check the education levels and stream configuration.'
     case '23505':
