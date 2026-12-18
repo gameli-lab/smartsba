@@ -21,7 +21,13 @@ export type SchoolAdminOnboardingInput = {
 }
 
 function getLoginUrl(): string {
-  return `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/login`
+  const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_APP_URL
+
+  if (!baseUrl && process.env.NODE_ENV === 'production') {
+    throw new Error('Production login URL is not configured. Set NEXT_PUBLIC_BASE_URL or NEXT_PUBLIC_APP_URL.')
+  }
+
+  return `${(baseUrl || 'http://localhost:3000').replace(/\/+$/, '')}/login`
 }
 
 async function findUserByEmail(email: string) {

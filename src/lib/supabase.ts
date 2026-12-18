@@ -181,7 +181,7 @@ if (!supabaseUrl || !supabaseAnonKey) {
 }
 
 // Production-time environment validation/warning to catch localhost fallbacks
-if (process.env.NODE_ENV === 'production') {
+if (typeof window === 'undefined' && process.env.NODE_ENV === 'production') {
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || process.env.NEXT_PUBLIC_APP_URL
   if (!baseUrl) {
     // Warn rather than throw to avoid breaking deployments, but make the issue loud in logs
