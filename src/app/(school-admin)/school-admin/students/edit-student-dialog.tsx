@@ -17,6 +17,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2 } from 'lucide-react'
 import { updateStudent } from './actions'
 import type { Student, UserProfile, Class } from '@/types'
+import { notifyFormAutosaveSaved } from '@/lib/form-autosave-events'
 
 interface StudentWithRelations extends Student {
   user_profile: UserProfile | null
@@ -42,6 +43,7 @@ export function EditStudentDialog({ student, classes, open, onOpenChange }: Prop
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    const isAutosave = e.currentTarget.dataset.autosaveSubmitting === 'true'
     setIsSubmitting(true)
     setError(null)
 
@@ -69,7 +71,8 @@ export function EditStudentDialog({ student, classes, open, onOpenChange }: Prop
       return
     }
 
-    onOpenChange(false)
+    notifyFormAutosaveSaved(isAutosave)
+    if (!isAutosave) onOpenChange(false)
   }
 
   return (
@@ -80,7 +83,12 @@ export function EditStudentDialog({ student, classes, open, onOpenChange }: Prop
           <DialogDescription>Update student information</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="commit"
+          data-autosave-key={`edit-student-${student.id}`}
+        >
           <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2 space-y-2">
               <Label>Full Name *</Label>
@@ -98,7 +106,7 @@ export function EditStudentDialog({ student, classes, open, onOpenChange }: Prop
             </div>
             <div className="space-y-2">
               <Label>Class</Label>
-              <Select value={classId || undefined} onValueChange={setClassId}>
+              <Select name="class_id" value={classId || undefined} onValueChange={setClassId}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select class" />
                 </SelectTrigger>
@@ -113,7 +121,7 @@ export function EditStudentDialog({ student, classes, open, onOpenChange }: Prop
             </div>
             <div className="space-y-2">
               <Label>Gender</Label>
-              <Select value={gender} onValueChange={(v) => setGender(v as 'male' | 'female')}>
+              <Select name="gender" value={gender} onValueChange={(v) => setGender(v as 'male' | 'female')}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select gender" />
                 </SelectTrigger>

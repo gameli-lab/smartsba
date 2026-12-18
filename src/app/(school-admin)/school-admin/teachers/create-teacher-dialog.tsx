@@ -83,7 +83,12 @@ export function CreateTeacherDialog() {
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="draft"
+          data-autosave-key="create-teacher"
+        >
             {/* Personal Information */}
             <div className="space-y-4">
               <h3 className="text-sm font-semibold text-gray-700 border-b pb-2">Personal Information</h3>
@@ -138,7 +143,7 @@ export function CreateTeacherDialog() {
 
                 <div className="space-y-2">
                   <Label htmlFor="gender">Gender</Label>
-                  <Select value={gender} onValueChange={(v) => setGender(v as 'male' | 'female')}>
+                  <Select name="gender" value={gender} onValueChange={(v) => setGender(v as 'male' | 'female')}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select gender" />
                     </SelectTrigger>

@@ -26,9 +26,33 @@ import type {
   PromotionStatus
 } from './index'
 
+type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+
 export interface Database {
   public: {
     Tables: {
+      user_form_drafts: {
+        Row: {
+          user_id: string
+          form_key: string
+          draft_data: Json
+          updated_at: string
+          expires_at: string
+        }
+        Insert: {
+          user_id: string
+          form_key: string
+          draft_data?: Json
+          updated_at?: string
+          expires_at?: string
+        }
+        Update: {
+          draft_data?: Json
+          updated_at?: string
+          expires_at?: string
+        }
+        Relationships: []
+      }
       schools: {
         Row: School
         Insert: Omit<School, 'id' | 'created_at' | 'updated_at'>
@@ -130,6 +154,7 @@ export interface Database {
         Update: Partial<Omit<AuditLogEntry, 'id' | 'created_at'>>
       }
     }
+
     Views: {
       [_ in never]: never
     }
@@ -159,6 +184,7 @@ export interface Database {
         Returns: void
       }
     }
+
     Enums: {
       user_role: UserRole
       gender: Gender
@@ -169,5 +195,15 @@ export interface Database {
     CompositeTypes: {
       [_ in never]: never
     }
+  }
+}
+
+export type FormDraftDatabase = {
+  public: {
+    Tables: Pick<Database['public']['Tables'], 'user_form_drafts'>
+    Views: Database['public']['Views']
+    Functions: Database['public']['Functions']
+    Enums: Database['public']['Enums']
+    CompositeTypes: Database['public']['CompositeTypes']
   }
 }

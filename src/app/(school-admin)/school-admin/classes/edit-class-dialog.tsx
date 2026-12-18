@@ -18,6 +18,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Loader2 } from 'lucide-react'
 import { updateClass } from './actions'
 import type { Class } from '@/types'
+import { notifyFormAutosaveSaved } from '@/lib/form-autosave-events'
 
 interface TeacherOption {
   id: string
@@ -50,6 +51,7 @@ export function EditClassDialog({ klass, teachers, open, onOpenChange }: Props) 
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    const isAutosave = e.currentTarget.dataset.autosaveSubmitting === 'true'
     setIsSubmitting(true)
     setError(null)
 
@@ -73,7 +75,8 @@ export function EditClassDialog({ klass, teachers, open, onOpenChange }: Props) 
     }
 
     router.refresh()
-    onOpenChange(false)
+    notifyFormAutosaveSaved(isAutosave)
+    if (!isAutosave) onOpenChange(false)
   }
 
   const activeTeachers = teachers.filter((t) => t.is_active)
@@ -86,7 +89,12 @@ export function EditClassDialog({ klass, teachers, open, onOpenChange }: Props) 
           <DialogDescription>Update class details or assign a class teacher.</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="commit"
+          data-autosave-key={`edit-class-${klass.id}`}
+        >
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Name *</Label>
@@ -110,7 +118,7 @@ export function EditClassDialog({ klass, teachers, open, onOpenChange }: Props) 
             </div>
             <div className="space-y-2">
               <Label>Class Teacher</Label>
-              <Select value={teacherId} onValueChange={setTeacherId}>
+              <Select name="class_teacher_id" value={teacherId} onValueChange={setTeacherId}>
                 <SelectTrigger>
                   <SelectValue placeholder="Optional" />
                 </SelectTrigger>

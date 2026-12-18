@@ -246,7 +246,12 @@ export default async function TeacherAssessmentsPage({ searchParams }: { searchP
           {students.length === 0 ? (
             <p className="text-sm text-gray-500 dark:text-gray-400">No students found for this class.</p>
           ) : (
-            <form action={saveScoresAction} className="space-y-4">
+            <form
+              action={saveScoresAction}
+              className="space-y-4"
+              data-autosave-mode="commit"
+              data-autosave-key={`scores-${selectedClassId}-${selectedSubjectId}-${selectedSessionId}`}
+            >
               <input type="hidden" name="classId" value={selectedClassId} />
               <input type="hidden" name="subjectId" value={selectedSubjectId} />
               <input type="hidden" name="sessionId" value={selectedSessionId} />

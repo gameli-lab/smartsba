@@ -156,13 +156,19 @@ export function ProfileClient({ parentName, parentEmail, parentPhone, photoUrl, 
               </Button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form
+              onSubmit={handleSubmit}
+              className="space-y-4"
+              data-autosave-mode="draft"
+              data-autosave-key={`profile-update-${updateType}`}
+            >
               <div>
                 <Label htmlFor="newValue">
                   New {updateType === 'name' ? 'Name' : updateType === 'phone' ? 'Phone Number' : 'Photo URL'}
                 </Label>
                 <Input
                   id="newValue"
+                  name="new_value"
                   type={updateType === 'phone' ? 'tel' : 'text'}
                   value={newValue}
                   onChange={(e) => setNewValue(e.target.value)}
@@ -175,6 +181,7 @@ export function ProfileClient({ parentName, parentEmail, parentPhone, photoUrl, 
                 <Label htmlFor="reason">Reason for Update</Label>
                 <Textarea
                   id="reason"
+                  name="reason"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="Please explain why you need this update"

@@ -79,7 +79,12 @@ export function CreateSessionDialog() {
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="draft"
+          data-autosave-key="create-academic-session"
+        >
           <div className="grid grid-cols-2 gap-4">
             {/* Academic Year */}
             <div className="space-y-2">
@@ -100,7 +105,7 @@ export function CreateSessionDialog() {
               <Label htmlFor="term">
                 Term <span className="text-red-500">*</span>
               </Label>
-              <Select value={term.toString()} onValueChange={(v) => setTerm(parseInt(v) as AcademicTerm)}>
+              <Select name="term" value={term.toString()} onValueChange={(v) => setTerm(parseInt(v) as AcademicTerm)}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>

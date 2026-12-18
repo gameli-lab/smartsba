@@ -59,7 +59,12 @@ export function SchoolInfoForm({ school }: SchoolInfoFormProps) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="commit"
+          data-autosave-key="school-information"
+        >
           {/* School Name */}
           <div className="space-y-2">
             <Label htmlFor="name">

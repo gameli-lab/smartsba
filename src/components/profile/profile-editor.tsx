@@ -168,7 +168,12 @@ export function ProfileEditor({
           <CardDescription>Your core account details. Email remains read-only.</CardDescription>
         </CardHeader>
         <CardContent>
-          <form className="space-y-4" onSubmit={handleSave}>
+          <form
+            className="space-y-4"
+            onSubmit={handleSave}
+            data-autosave-mode="commit"
+            data-autosave-key="personal-profile"
+          >
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2 md:col-span-2">
                 <Label htmlFor="full-name">Full Name</Label>

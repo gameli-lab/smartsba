@@ -82,7 +82,12 @@ export function CreateScoreDialog({ studentId, studentName, subjectId, subjectNa
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="draft"
+          data-autosave-key={`create-score-${studentId}-${subjectId}-${sessionId}`}
+        >
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>CA Score (0-40)</Label>

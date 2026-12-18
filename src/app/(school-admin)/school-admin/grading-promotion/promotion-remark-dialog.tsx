@@ -91,7 +91,12 @@ export function PromotionRemarkDialog({ student, nextClasses, open, onOpenChange
           <DialogDescription>{student.full_name}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="draft"
+          data-autosave-key={`promotion-decision-${student.id}`}
+        >
           <div className="p-3 bg-gray-50 rounded-lg">
             <p className="text-sm text-gray-600">Total Score: <span className="font-bold text-gray-900">{student.total_score}</span></p>
             <p className="text-sm text-gray-600">Average: <span className="font-bold text-gray-900">{student.avg_score.toFixed(2)}</span></p>
@@ -100,6 +105,7 @@ export function PromotionRemarkDialog({ student, nextClasses, open, onOpenChange
           <div className="space-y-2">
             <Label>Promotion Status *</Label>
             <Select
+              name="promotion_status"
               value={status}
               onValueChange={(v: 'promoted' | 'repeated' | 'withdrawn') => setStatus(v)}
             >
@@ -117,7 +123,7 @@ export function PromotionRemarkDialog({ student, nextClasses, open, onOpenChange
           {status === 'promoted' && (
             <div className="space-y-2">
               <Label>Next Class *</Label>
-              <Select value={nextClassId} onValueChange={setNextClassId}>
+              <Select name="next_class_id" value={nextClassId} onValueChange={setNextClassId}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select next class" />
                 </SelectTrigger>

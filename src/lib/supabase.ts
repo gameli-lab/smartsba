@@ -215,11 +215,11 @@ export const supabase = createClient<Database>(supabaseUrl as string, supabaseAn
 })
 
 // Server-side Supabase client for Server Components (reads session from cookies)
-export async function createServerComponentClient() {
+export async function createServerComponentClient<TDatabase = Database>() {
   const { cookies } = await import('next/headers')
   const cookieStore = await cookies()
   
-  return createServerClient<Database>(
+  return createServerClient<TDatabase>(
     supabaseUrl as string,
     supabaseAnonKey as string,
     {

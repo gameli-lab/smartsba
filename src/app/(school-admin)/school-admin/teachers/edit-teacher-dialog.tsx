@@ -23,6 +23,7 @@ import {
 import { Loader2 } from 'lucide-react'
 import { updateTeacher } from './actions'
 import type { Teacher, UserProfile } from '@/types'
+import { notifyFormAutosaveSaved } from '@/lib/form-autosave-events'
 
 interface EditTeacherDialogProps {
   teacher: Teacher & { user_profile: UserProfile }
@@ -38,6 +39,7 @@ export function EditTeacherDialog({ teacher, open, onOpenChange }: EditTeacherDi
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    const isAutosave = e.currentTarget.dataset.autosaveSubmitting === 'true'
     setIsSubmitting(true)
     setError(null)
 
@@ -56,7 +58,8 @@ export function EditTeacherDialog({ teacher, open, onOpenChange }: EditTeacherDi
     })
 
     if (result.success) {
-      onOpenChange(false)
+      notifyFormAutosaveSaved(isAutosave)
+      if (!isAutosave) onOpenChange(false)
       router.refresh()
     } else {
       setError(result.error || 'Failed to update teacher')
@@ -75,7 +78,12 @@ export function EditTeacherDialog({ teacher, open, onOpenChange }: EditTeacherDi
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="commit"
+          data-autosave-key={`edit-teacher-${teacher.id}`}
+        >
           {/* Personal Information */}
           <div className="space-y-4">
             <h3 className="text-sm font-semibold text-gray-700 border-b pb-2">Personal Information</h3>
@@ -129,7 +137,7 @@ export function EditTeacherDialog({ teacher, open, onOpenChange }: EditTeacherDi
 
               <div className="space-y-2">
                 <Label htmlFor="edit_gender">Gender</Label>
-                <Select value={gender} onValueChange={(v) => setGender(v as 'male' | 'female')}>
+                <Select name="gender" value={gender} onValueChange={(v) => setGender(v as 'male' | 'female')}>
                   <SelectTrigger>
                     <SelectValue placeholder="Select gender" />
                   </SelectTrigger>

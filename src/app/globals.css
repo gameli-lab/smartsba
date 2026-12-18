@@ -121,6 +121,15 @@
   }
 }
 
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 @layer utilities {
   .dark .super-admin-scope .text-gray-900,
   .dark .teacher-scope .text-gray-900,

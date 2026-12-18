@@ -5,6 +5,8 @@ import { GlobalHeader } from "@/components/layout/global-header";
 import { GlobalFooter } from "@/components/layout/global-footer";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { SessionTimeoutProvider } from "@/components/providers/session-timeout-provider";
+import { OnlineStatusProvider } from "@/components/providers/online-status-provider";
+import { FormAutosaveProvider } from "@/components/providers/form-autosave-provider";
 import { getSessionTimeoutMinutes } from "@/lib/session-timeout";
 
 export const dynamic = 'force-dynamic'
@@ -50,13 +52,17 @@ export default async function RootLayout({
             })();`,
           }}
         />
-        <ThemeProvider>
-          <SessionTimeoutProvider timeoutMinutes={sessionTimeoutMinutes}>
-            <GlobalHeader />
-            <main className="flex-1">{children}</main>
-            <GlobalFooter />
-          </SessionTimeoutProvider>
-        </ThemeProvider>
+        <OnlineStatusProvider>
+          <ThemeProvider>
+            <SessionTimeoutProvider timeoutMinutes={sessionTimeoutMinutes}>
+              <GlobalHeader />
+              <main className="flex-1">
+                <FormAutosaveProvider>{children}</FormAutosaveProvider>
+              </main>
+              <GlobalFooter />
+            </SessionTimeoutProvider>
+          </ThemeProvider>
+        </OnlineStatusProvider>
       </body>
     </html>
   );

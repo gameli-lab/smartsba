@@ -73,7 +73,12 @@ export default async function TeacherAnnouncementsPage({ searchParams }: { searc
             <CardDescription>Send to one of your classes (students and parents).</CardDescription>
           </CardHeader>
           <CardContent>
-            <form action={createAnnouncementAction} className="space-y-3">
+            <form
+              action={createAnnouncementAction}
+              className="space-y-3"
+              data-autosave-mode="draft"
+              data-autosave-key="create-announcement"
+            >
               <div className="space-y-1">
                 <label className="text-sm font-medium text-gray-700">Class</label>
                 <select name="classId" className="w-full rounded-md border px-3 py-2 text-sm" defaultValue={filterClassId || classIds[0]}>
@@ -143,7 +148,12 @@ export default async function TeacherAnnouncementsPage({ searchParams }: { searc
                   {isAuthor && (
                     <details className="text-sm text-gray-700">
                       <summary className="cursor-pointer text-gray-600">Edit</summary>
-                      <form action={updateAnnouncementAction} className="mt-2 space-y-2">
+                      <form
+                        action={updateAnnouncementAction}
+                        className="mt-2 space-y-2"
+                        data-autosave-mode="commit"
+                        data-autosave-key={`edit-announcement-${ann.id}`}
+                      >
                         <input type="hidden" name="id" value={ann.id} />
                         <Input name="title" defaultValue={ann.title} required />
                         <Textarea name="content" rows={3} defaultValue={ann.content} required />

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -36,12 +36,18 @@ export function CreateParentDialog({ students }: Props) {
   const [phone, setPhone] = useState('')
   const [relationship, setRelationship] = useState('Guardian')
   const [manualOverride, setManualOverride] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+
+  const notifyDraftChange = () => {
+    formRef.current?.dispatchEvent(new Event('input', { bubbles: true }))
+  }
 
   const toggleStudent = (id: string) => {
     setSelectedStudents((prev) => {
       const next = prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]
       return next
     })
+    notifyDraftChange()
   }
 
   const selectedGuardianSource = useMemo(() => {
@@ -73,6 +79,7 @@ export function CreateParentDialog({ students }: Props) {
     setEmail(selectedGuardianSource.guardian_email || '')
     setPhone(selectedGuardianSource.guardian_phone || '')
     setRelationship('Guardian')
+    notifyDraftChange()
   }
 
   useEffect(() => {
@@ -171,7 +178,29 @@ export function CreateParentDialog({ students }: Props) {
             </div>
           </div>
         ) : (
-          <form action={onSubmit} className="space-y-4">
+          <form
+            ref={formRef}
+            action={onSubmit}
+            className="space-y-4"
+            data-autosave-mode="draft"
+            data-autosave-key="create-parent"
+          >
+            <input
+              type="hidden"
+              name="autosave_selected_student_ids"
+              data-autosave-field
+              value={selectedStudents.join(',')}
+              onChange={(event) => {
+                setSelectedStudents(event.target.value ? event.target.value.split(',') : [])
+              }}
+            />
+            <input
+              type="hidden"
+              name="autosave_manual_override"
+              data-autosave-field
+              value={String(manualOverride)}
+              onChange={(event) => setManualOverride(event.target.value === 'true')}
+            />
             {selectedGuardianSource && (
               <div className="rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
                 <p className="font-medium">Guardian details found for selected ward</p>
@@ -186,7 +215,10 @@ export function CreateParentDialog({ students }: Props) {
                     <label className="flex items-center gap-2 text-xs text-blue-700">
                       <Checkbox
                         checked={manualOverride}
-                        onCheckedChange={(checked: CheckedState) => setManualOverride(Boolean(checked))}
+                        onCheckedChange={(checked: CheckedState) => {
+                          setManualOverride(Boolean(checked))
+                          notifyDraftChange()
+                        }}
                       />
                       Manual override
                     </label>

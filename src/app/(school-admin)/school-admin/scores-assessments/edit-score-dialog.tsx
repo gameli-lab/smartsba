@@ -17,6 +17,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Loader2 } from 'lucide-react'
 import { updateScore } from './actions'
 import type { Score } from '@/types'
+import { notifyFormAutosaveSaved } from '@/lib/form-autosave-events'
 
 interface Props {
   score: Score
@@ -43,6 +44,7 @@ export function EditScoreDialog({ score, studentName, subjectName, open, onOpenC
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    const isAutosave = e.currentTarget.dataset.autosaveSubmitting === 'true'
     setIsSubmitting(true)
     setError(null)
 
@@ -65,7 +67,8 @@ export function EditScoreDialog({ score, studentName, subjectName, open, onOpenC
     }
 
     router.refresh()
-    onOpenChange(false)
+    notifyFormAutosaveSaved(isAutosave)
+    if (!isAutosave) onOpenChange(false)
   }
 
   return (
@@ -78,7 +81,12 @@ export function EditScoreDialog({ score, studentName, subjectName, open, onOpenC
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="commit"
+          data-autosave-key={`edit-score-${score.id}`}
+        >
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>CA Score (0-40)</Label>

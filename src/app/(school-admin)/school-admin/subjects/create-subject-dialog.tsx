@@ -87,7 +87,12 @@ export function CreateSubjectDialog({ classes }: Props) {
           <DialogDescription>Add a new subject at the selected level. This subject will be available to all classes at this level.</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="draft"
+          data-autosave-key="create-subject"
+        >
           {classes.length === 0 ? (
             <div className="p-4 bg-yellow-50 border border-yellow-200 rounded text-sm text-yellow-800">
               No classes available. Please create classes first before adding subjects.
@@ -97,7 +102,7 @@ export function CreateSubjectDialog({ classes }: Props) {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Level *</Label>
-              <Select value={levelGroup} onValueChange={setLevelGroup}>
+              <Select name="level_group" value={levelGroup} onValueChange={setLevelGroup}>
                 <SelectTrigger>
                   <SelectValue placeholder="Select level" />
                 </SelectTrigger>
@@ -121,9 +126,19 @@ export function CreateSubjectDialog({ classes }: Props) {
             <div className="space-y-2">
               <Label>Core Subject?</Label>
               <div className="flex items-center gap-2 pt-2">
+                <input
+                  type="hidden"
+                  name="is_core"
+                  data-autosave-field
+                  value={String(isCore)}
+                  onChange={(event) => setIsCore(event.target.value === 'true')}
+                />
                 <button
                   type="button"
-                  onClick={() => setIsCore(!isCore)}
+                  onClick={(event) => {
+                    setIsCore(!isCore)
+                    event.currentTarget.form?.dispatchEvent(new Event('input', { bubbles: true }))
+                  }}
                   className={`w-6 h-6 rounded border-2 flex items-center justify-center transition-colors ${
                     isCore
                       ? 'bg-blue-600 border-blue-600'

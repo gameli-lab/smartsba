@@ -22,6 +22,7 @@ import {
 import { Loader2 } from 'lucide-react'
 import { updateAcademicSession } from './actions'
 import { AcademicSession, AcademicTerm } from '@/types'
+import { notifyFormAutosaveSaved } from '@/lib/form-autosave-events'
 
 interface EditSessionDialogProps {
   session: AcademicSession
@@ -36,6 +37,7 @@ export function EditSessionDialog({ session, onClose }: EditSessionDialogProps) 
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
+    const isAutosave = e.currentTarget.dataset.autosaveSubmitting === 'true'
     setIsSubmitting(true)
     setError(null)
 
@@ -52,7 +54,8 @@ export function EditSessionDialog({ session, onClose }: EditSessionDialogProps) 
     })
 
     if (result.success) {
-      onClose()
+      notifyFormAutosaveSaved(isAutosave)
+      if (!isAutosave) onClose()
       router.refresh()
     } else {
       setError(result.error || 'Failed to update session')
@@ -71,7 +74,12 @@ export function EditSessionDialog({ session, onClose }: EditSessionDialogProps) 
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="commit"
+          data-autosave-key={`edit-academic-session-${session.id}`}
+        >
           <div className="grid grid-cols-2 gap-4">
             {/* Academic Year */}
             <div className="space-y-2">
@@ -92,7 +100,7 @@ export function EditSessionDialog({ session, onClose }: EditSessionDialogProps) 
               <Label htmlFor="term">
                 Term <span className="text-red-500">*</span>
               </Label>
-              <Select value={term.toString()} onValueChange={(v) => setTerm(parseInt(v) as AcademicTerm)}>
+              <Select name="term" value={term.toString()} onValueChange={(v) => setTerm(parseInt(v) as AcademicTerm)}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>

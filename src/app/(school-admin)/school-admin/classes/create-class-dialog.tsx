@@ -90,7 +90,12 @@ export function CreateClassDialog({ teachers }: Props) {
           <DialogDescription>Define a class with optional stream and class teacher.</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="draft"
+          data-autosave-key="create-class"
+        >
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Class Name / Number *</Label>
@@ -102,7 +107,7 @@ export function CreateClassDialog({ teachers }: Props) {
             </div>
             <div className="space-y-2">
               <Label>Stream</Label>
-              <Select value={stream} onValueChange={setStream}>
+              <Select name="stream" value={stream} onValueChange={setStream}>
                 <SelectTrigger>
                   <SelectValue placeholder="Choose stream" />
                 </SelectTrigger>
@@ -115,7 +120,7 @@ export function CreateClassDialog({ teachers }: Props) {
             </div>
             <div className="space-y-2">
               <Label>Class Teacher</Label>
-              <Select value={teacherId} onValueChange={setTeacherId}>
+              <Select name="class_teacher_id" value={teacherId} onValueChange={setTeacherId}>
                 <SelectTrigger>
                   <SelectValue placeholder="Optional" />
                 </SelectTrigger>

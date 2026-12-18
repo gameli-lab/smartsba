@@ -169,7 +169,12 @@ export function CreateStudentDialog({ classes, guardianSuggestions, parentAccoun
           <DialogDescription>Create a new student record and account</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4"
+          data-autosave-mode="draft"
+          data-autosave-key="create-student"
+        >
             <div className="grid grid-cols-2 gap-4">
               <div className="col-span-2 space-y-2">
                 <Label>Full Name *</Label>
@@ -185,7 +190,7 @@ export function CreateStudentDialog({ classes, guardianSuggestions, parentAccoun
               </div>
               <div className="space-y-2">
                 <Label>Class *</Label>
-                <Select value={classId} onValueChange={setClassId}>
+                <Select name="class_id" value={classId} onValueChange={setClassId}>
                   <SelectTrigger>
                     <SelectValue placeholder="Select class" />
                   </SelectTrigger>
@@ -200,7 +205,7 @@ export function CreateStudentDialog({ classes, guardianSuggestions, parentAccoun
               </div>
               <div className="space-y-2">
                 <Label>Gender *</Label>
-                <Select value={gender} onValueChange={(v) => setGender(v as 'male' | 'female')}>
+                <Select name="gender" value={gender} onValueChange={(v) => setGender(v as 'male' | 'female')}>
                   <SelectTrigger>
                     <SelectValue placeholder="Select gender" />
                   </SelectTrigger>

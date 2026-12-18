@@ -185,7 +185,12 @@ export default async function TeacherAttendancePage({ searchParams }: { searchPa
           {students.length === 0 ? (
             <p className="text-sm text-gray-500">No students found for this class.</p>
           ) : (
-            <form action={saveAttendanceAction} className="space-y-4">
+            <form
+              action={saveAttendanceAction}
+              className="space-y-4"
+              data-autosave-mode="commit"
+              data-autosave-key={`attendance-${selectedClassId}-${selectedSessionId}`}
+            >
               <input type="hidden" name="classId" value={selectedClassId} />
               <input type="hidden" name="sessionId" value={selectedSessionId} />
               <div className="grid grid-cols-1 gap-3">
