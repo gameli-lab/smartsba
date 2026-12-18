@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { saveSettings, SettingsInput } from './actions'
+import { notifyFormAutosaveSaved } from '@/lib/form-autosave-events'
 
 export function SettingsClient({ initialSettings }: { initialSettings: SettingsInput }) {
   const router = useRouter()
@@ -15,8 +16,18 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
   const [isPending, startTransition] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const autosaveFormRef = useRef<HTMLFormElement>(null)
 
-  const handleSave = () => {
+  const notifyAutosave = () => {
+    autosaveFormRef.current?.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  const updateSettings = (update: (current: SettingsInput) => SettingsInput) => {
+    setState(update)
+    notifyAutosave()
+  }
+
+  const handleSave = (isAutosave = false) => {
     setMessage(null)
     setError(null)
     startTransition(async () => {
@@ -25,13 +36,31 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
         setError(result.error || 'Failed to save settings')
         return
       }
+      notifyFormAutosaveSaved(isAutosave)
       setMessage('School settings saved.')
       router.refresh()
     })
   }
 
+  const handleManualSave = () => {
+    autosaveFormRef.current?.requestSubmit()
+    handleSave()
+  }
+
   return (
     <div className="space-y-8">
+      <form
+        ref={autosaveFormRef}
+        className="hidden"
+        data-autosave-mode="commit"
+        data-autosave-key="school-settings"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (event.currentTarget.dataset.autosaveSubmitting === 'true') {
+            handleSave(true)
+          }
+        }}
+      />
       <Card>
         <CardHeader>
           <CardTitle>Grading & Assessment Weights</CardTitle>
@@ -43,7 +72,7 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
               <Label>Grading Scheme</Label>
               <Select
                 value={state.gradingScheme}
-                onValueChange={(v: SettingsInput['gradingScheme']) => setState((s) => ({ ...s, gradingScheme: v }))}
+                onValueChange={(v: SettingsInput['gradingScheme']) => updateSettings((s) => ({ ...s, gradingScheme: v }))}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -65,7 +94,7 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
                 value={state.caWeight}
                 onChange={(e) => {
                   const ca = Math.max(0, Math.min(100, Number(e.target.value) || 0))
-                  setState((s) => ({ ...s, caWeight: ca, examWeight: 100 - ca }))
+                  updateSettings((s) => ({ ...s, caWeight: ca, examWeight: 100 - ca }))
                 }}
               />
             </div>
@@ -80,7 +109,7 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
                 value={state.examWeight}
                 onChange={(e) => {
                   const exam = Math.max(0, Math.min(100, Number(e.target.value) || 0))
-                  setState((s) => ({ ...s, examWeight: exam, caWeight: 100 - exam }))
+                  updateSettings((s) => ({ ...s, examWeight: exam, caWeight: 100 - exam }))
                 }}
               />
             </div>
@@ -91,13 +120,13 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
               label="Show positions"
               description="Display positions on reports"
               checked={state.showPositions}
-              onChange={(v) => setState((s) => ({ ...s, showPositions: v }))}
+              onChange={(v) => updateSettings((s) => ({ ...s, showPositions: v }))}
             />
             <ToggleRow
               label="Show promotion status (Term 3)"
               description="Only show promotion decisions in 3rd term"
               checked={state.showPromotionTerm3}
-              onChange={(v) => setState((s) => ({ ...s, showPromotionTerm3: v }))}
+              onChange={(v) => updateSettings((s) => ({ ...s, showPromotionTerm3: v }))}
             />
           </div>
         </CardContent>
@@ -113,7 +142,7 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
             <Label>Template</Label>
             <Select
               value={state.reportTemplate}
-              onValueChange={(v: SettingsInput['reportTemplate']) => setState((s) => ({ ...s, reportTemplate: v }))}
+              onValueChange={(v: SettingsInput['reportTemplate']) => updateSettings((s) => ({ ...s, reportTemplate: v }))}
             >
               <SelectTrigger>
                 <SelectValue />
@@ -129,7 +158,7 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
             <Label>Result Visibility</Label>
             <Select
               value={state.resultVisibility}
-              onValueChange={(v: SettingsInput['resultVisibility']) => setState((s) => ({ ...s, resultVisibility: v }))}
+              onValueChange={(v: SettingsInput['resultVisibility']) => updateSettings((s) => ({ ...s, resultVisibility: v }))}
             >
               <SelectTrigger>
                 <SelectValue />
@@ -155,13 +184,13 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
               label="QR Verification"
               description="Show QR code on reports"
               checked={state.featureToggles.qrVerification}
-              onChange={(v) => setState((s) => ({ ...s, featureToggles: { ...s.featureToggles, qrVerification: v } }))}
+              onChange={(v) => updateSettings((s) => ({ ...s, featureToggles: { ...s.featureToggles, qrVerification: v } }))}
             />
             <ToggleRow
               label="Enable Exports"
               description="Allow PDF/Excel exports"
               checked={state.featureToggles.enableExports}
-              onChange={(v) => setState((s) => ({ ...s, featureToggles: { ...s.featureToggles, enableExports: v } }))}
+              onChange={(v) => updateSettings((s) => ({ ...s, featureToggles: { ...s.featureToggles, enableExports: v } }))}
             />
           </div>
         </CardContent>
@@ -171,7 +200,7 @@ export function SettingsClient({ initialSettings }: { initialSettings: SettingsI
         <div className="text-xs text-gray-500">
           Changes override global platform defaults and are recorded in the school audit trail.
         </div>
-        <Button onClick={handleSave} disabled={isPending}>
+        <Button onClick={handleManualSave} disabled={isPending}>
           {isPending ? 'Saving...' : 'Save Settings'}
         </Button>
       </div>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useRef, useState, useTransition } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -40,14 +40,52 @@ const defaultForm: FormState = {
   expires_at: null,
 }
 
+function restoreAnnouncementFormState(value: string): FormState | null {
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+
+    const data = parsed as Record<string, unknown>
+    const validScopes: Scope[] = ['school-wide', 'class', 'parents']
+    if (
+      typeof data.title !== 'string' ||
+      typeof data.content !== 'string' ||
+      !validScopes.includes(data.scope as Scope) ||
+      !Array.isArray(data.class_ids) ||
+      !data.class_ids.every((id) => typeof id === 'string') ||
+      typeof data.is_urgent !== 'boolean' ||
+      (typeof data.expires_at !== 'string' && data.expires_at !== null)
+    ) {
+      return null
+    }
+
+    return {
+      ...(typeof data.id === 'string' ? { id: data.id } : {}),
+      title: data.title,
+      content: data.content,
+      scope: data.scope as Scope,
+      class_ids: data.class_ids,
+      is_urgent: data.is_urgent,
+      expires_at: data.expires_at,
+    }
+  } catch {
+    return null
+  }
+}
+
 export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
   const [announcements] = useState(initialAnnouncements)
   const [form, setForm] = useState<FormState>(defaultForm)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
+  const autosaveFormRef = useRef<HTMLFormElement>(null)
 
   const isEdit = Boolean(form.id)
+
+  const notifyAutosave = () => {
+    autosaveFormRef.current?.dispatchEvent(new Event('input', { bubbles: true }))
+  }
 
   const handleSubmit = () => {
     setError(null)
@@ -73,6 +111,10 @@ export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
       setSuccess(isEdit ? 'Announcement updated' : 'Announcement created')
       // Refresh list from server? For now optimistic fetch
       // TODO: fetch again if needed; simple client-side append/update for UX
+      if (!isEdit) {
+        autosaveFormRef.current?.requestSubmit()
+        autosaveFormRef.current?.reset()
+      }
       setForm(defaultForm)
       setTimeout(() => setSuccess(null), 2500)
       window.location.reload()
@@ -132,6 +174,11 @@ export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
     setSuccess(null)
   }
 
+  const handleManualSubmit = () => {
+    if (isEdit) autosaveFormRef.current?.requestSubmit()
+    handleSubmit()
+  }
+
   return (
     <div className="space-y-8">
       <Card>
@@ -140,13 +187,49 @@ export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
           <CardDescription>School-wide, class-specific, or parents-only announcements.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <form
+            key={form.id || 'create-announcement'}
+            ref={autosaveFormRef}
+            className="hidden"
+            data-autosave-mode={isEdit ? 'commit' : 'draft'}
+            data-autosave-key={
+              isEdit
+                ? `edit-announcement-${form.id?.replace(/[^a-z0-9._-]/gi, '-')}`
+                : 'create-announcement'
+            }
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (event.currentTarget.dataset.autosaveSubmitting === 'true' && isEdit) {
+                handleSubmit()
+              }
+            }}
+          >
+            <input
+              type="hidden"
+              name="announcement_form_data"
+              data-autosave-field
+              value={JSON.stringify(form)}
+              onChange={(event) => {
+                const restored = restoreAnnouncementFormState(event.target.value)
+                if (!restored) {
+                  console.error('Unable to restore the saved announcement draft.')
+                  setError('The saved announcement draft could not be restored.')
+                  return
+                }
+                setForm(restored)
+              }}
+            />
+          </form>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="title">Title</Label>
               <Input
                 id="title"
                 value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, title: e.target.value }))
+                  notifyAutosave()
+                }}
                 placeholder="Enter announcement title"
               />
             </div>
@@ -155,7 +238,10 @@ export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
               <Label>Scope</Label>
               <Select
                 value={form.scope}
-                onValueChange={(v: Scope) => setForm((f) => ({ ...f, scope: v }))}
+                onValueChange={(v: Scope) => {
+                  setForm((f) => ({ ...f, scope: v }))
+                  notifyAutosave()
+                }}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -187,6 +273,7 @@ export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
                             else next.delete(c.id)
                             return { ...f, class_ids: Array.from(next) }
                           })
+                          notifyAutosave()
                         }}
                       />
                       <span>{c.name}</span>
@@ -203,7 +290,10 @@ export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
             <Textarea
               id="content"
               value={form.content}
-              onChange={(e) => setForm((f) => ({ ...f, content: e.target.value }))}
+              onChange={(e) => {
+                setForm((f) => ({ ...f, content: e.target.value }))
+                notifyAutosave()
+              }}
               rows={6}
               placeholder="Write the announcement details"
             />
@@ -219,7 +309,10 @@ export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
                 type="checkbox"
                 className="h-4 w-4"
                 checked={form.is_urgent}
-                onChange={(e) => setForm((f) => ({ ...f, is_urgent: e.target.checked }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, is_urgent: e.target.checked }))
+                  notifyAutosave()
+                }}
               />
             </div>
 
@@ -229,7 +322,10 @@ export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
                 id="expires_at"
                 type="datetime-local"
                 value={form.expires_at || ''}
-                onChange={(e) => setForm((f) => ({ ...f, expires_at: e.target.value || null }))}
+                onChange={(e) => {
+                  setForm((f) => ({ ...f, expires_at: e.target.value || null }))
+                  notifyAutosave()
+                }}
               />
             </div>
 
@@ -239,7 +335,7 @@ export function AnnouncementsClient({ initialAnnouncements, classes }: Props) {
                   Cancel
                 </Button>
               )}
-              <Button type="button" onClick={handleSubmit} disabled={isPending}>
+              <Button type="button" onClick={handleManualSubmit} disabled={isPending}>
                 {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 {isEdit ? 'Update' : 'Create'}
               </Button>

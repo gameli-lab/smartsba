@@ -97,6 +97,55 @@ const EDUCATION_LEVEL_OPTIONS: Array<{ label: string; value: EducationLevel }> =
   { label: "SHTS", value: "SHTS" },
 ];
 
+function restoreSchoolFormData(value: string, fallback: SchoolFormData): SchoolFormData | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+
+    const data = parsed as Record<string, unknown>;
+    const text = (field: string, current: string) =>
+      typeof data[field] === "string" ? data[field] as string : current;
+    const levels = Array.isArray(data.education_levels)
+      ? data.education_levels.filter(
+          (level): level is EducationLevel =>
+            typeof level === "string" &&
+            EDUCATION_LEVEL_OPTIONS.some((option) => option.value === level)
+        )
+      : fallback.education_levels;
+
+    return {
+      name: text("name", fallback.name),
+      motto: text("motto", fallback.motto),
+      address: text("address", fallback.address),
+      phone: text("phone", fallback.phone),
+      email: text("email", fallback.email),
+      website: text("website", fallback.website),
+      current_academic_year: text("current_academic_year", fallback.current_academic_year),
+      current_term: ["1", "2", "3"].includes(String(data.current_term))
+        ? data.current_term as SchoolFormData["current_term"]
+        : fallback.current_term,
+      vacation_start: text("vacation_start", fallback.vacation_start),
+      vacation_end: text("vacation_end", fallback.vacation_end),
+      term_end: text("term_end", fallback.term_end),
+      education_levels: levels,
+      stream_type: ["single", "double", "cluster"].includes(String(data.stream_type))
+        ? data.stream_type as StreamType
+        : fallback.stream_type,
+      stream_count: text("stream_count", fallback.stream_count),
+      headmaster_name: text("headmaster_name", fallback.headmaster_name),
+      headmaster_staff_id: text("headmaster_staff_id", fallback.headmaster_staff_id),
+      headmaster_email: text("headmaster_email", fallback.headmaster_email),
+      headmaster_phone: text("headmaster_phone", fallback.headmaster_phone),
+      deputy_name: text("deputy_name", fallback.deputy_name || ""),
+      deputy_staff_id: text("deputy_staff_id", fallback.deputy_staff_id || ""),
+      deputy_email: text("deputy_email", fallback.deputy_email || ""),
+      deputy_phone: text("deputy_phone", fallback.deputy_phone || ""),
+    };
+  } catch {
+    return null;
+  }
+}
+
 interface SchoolFormData {
   name: string;
   motto: string;
@@ -137,6 +186,7 @@ export default function CreateSchoolForm({
   const [loading, setLoading] = useState(false);
   const [currentStep, setCurrentStep] = useState(1);
   const [creationResult, setCreationResult] = useState<SchoolCreationResponse | null>(null);
+  const [autosaveError, setAutosaveError] = useState<string | null>(null);
   const [formData, setFormData] = useState<SchoolFormData>({
     name: school?.name || "",
     motto: school?.motto || "",
@@ -177,6 +227,12 @@ export default function CreateSchoolForm({
   const logoInputRef = useRef<HTMLInputElement>(null);
   const stampInputRef = useRef<HTMLInputElement>(null);
   const signatureInputRef = useRef<HTMLInputElement>(null);
+  const autosaveFormRef = useRef<HTMLFormElement>(null);
+
+  const notifyAutosave = () => {
+    setAutosaveError(null);
+    autosaveFormRef.current?.dispatchEvent(new Event("input", { bubbles: true }));
+  };
 
   const handleDialogOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -188,6 +244,7 @@ export default function CreateSchoolForm({
 
   const handleInputChange = (field: keyof SchoolFormData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    notifyAutosave();
   };
 
   const toggleEducationLevel = (level: EducationLevel, checked: boolean) => {
@@ -204,6 +261,7 @@ export default function CreateSchoolForm({
         education_levels: prev.education_levels.filter((item) => item !== level),
       };
     });
+    notifyAutosave();
   };
 
   // Enhanced file validation with security checks
@@ -373,6 +431,43 @@ export default function CreateSchoolForm({
     }
   };
 
+  const autosaveSchool = async () => {
+    if (!school) return;
+
+    try {
+      await saveSchool(
+        {
+          name: formData.name,
+          motto: formData.motto || null,
+          address: formData.address || null,
+          phone: formData.phone || null,
+          email: formData.email || null,
+          website: formData.website || null,
+          logo_url: school.logo_url || null,
+          stamp_url: school.stamp_url || null,
+          head_signature_url: school.head_signature_url || null,
+          status: school.status,
+          education_levels: formData.education_levels,
+          stream_type: formData.stream_type,
+          stream_count:
+            formData.stream_type === "cluster"
+              ? Number(formData.stream_count || "0")
+              : null,
+          headmaster_name: formData.headmaster_name,
+          headmaster_email: formData.headmaster_email,
+          headmaster_staff_id: formData.headmaster_staff_id,
+          headmaster_phone: formData.headmaster_phone,
+        },
+        school
+      );
+      setAutosaveError(null);
+      window.dispatchEvent(new Event("smartsba:form-autosave-saved"));
+    } catch (error) {
+      console.error("Unable to autosave school changes:", error);
+      setAutosaveError("Changes could not be saved automatically. Use Update School to retry.");
+    }
+  };
+
   // Handle submission errors
   const handleSubmissionError = (error: unknown) => {
     console.error("Error saving school:", error);
@@ -384,6 +479,10 @@ export default function CreateSchoolForm({
   };
 
   const handleSubmit = async () => {
+    if (school && autosaveFormRef.current?.dataset.autosaveSubmitting !== "true") {
+      autosaveFormRef.current?.requestSubmit();
+    }
+
     setLoading(true);
     try {
       setCreationResult(null);
@@ -427,6 +526,8 @@ export default function CreateSchoolForm({
       // Step 4: Handle admin creation for new schools
       if (!school) {
         const creation = saveResult as SchoolCreationResponse;
+        autosaveFormRef.current?.requestSubmit();
+        autosaveFormRef.current?.reset();
         setCreationResult(creation);
         onSchoolCreated();
 
@@ -493,7 +594,46 @@ export default function CreateSchoolForm({
           </DialogDescription>
         </DialogHeader>
 
+        <form
+          key={school?.id || "create-school"}
+          ref={autosaveFormRef}
+          className="hidden"
+          data-autosave-mode={school ? "commit" : "draft"}
+          data-autosave-key={
+            school
+              ? `edit-school-${school.id.replace(/[^a-z0-9._-]/gi, "-")}`
+              : "create-school"
+          }
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (event.currentTarget.dataset.autosaveSubmitting === "true" && school) {
+              void autosaveSchool();
+            }
+          }}
+        >
+          <input
+            type="hidden"
+            name="school_form_data"
+            data-autosave-field
+            value={JSON.stringify(formData)}
+            onChange={(event) => {
+              const restored = restoreSchoolFormData(event.target.value, formData);
+              if (!restored) {
+                console.error("Unable to restore the saved school form draft.");
+                setAutosaveError("The saved school form could not be restored.");
+                return;
+              }
+              setFormData(restored);
+            }}
+          />
+        </form>
+
         <div className="space-y-6">
+          {autosaveError && (
+            <p role="alert" className="text-sm text-destructive">
+              {autosaveError}
+            </p>
+          )}
           {/* Progress Steps */}
           <div className="flex items-center space-x-4">
             {[1, 2, 3, 4].map((step) => (
@@ -861,13 +1001,14 @@ export default function CreateSchoolForm({
                     <Label htmlFor="stream-type">Stream Type *</Label>
                     <Select
                       value={formData.stream_type}
-                      onValueChange={(value: StreamType) =>
+                      onValueChange={(value: StreamType) => {
                         setFormData((prev) => ({
                           ...prev,
                           stream_type: value,
                           stream_count: value === "cluster" ? prev.stream_count : "",
-                        }))
-                      }
+                        }));
+                        notifyAutosave();
+                      }}
                     >
                       <SelectTrigger id="stream-type">
                         <SelectValue />
@@ -889,12 +1030,13 @@ export default function CreateSchoolForm({
                         min={2}
                         max={26}
                         value={formData.stream_count}
-                        onChange={(e) =>
+                        onChange={(e) => {
                           setFormData((prev) => ({
                             ...prev,
                             stream_count: e.target.value,
-                          }))
-                        }
+                          }));
+                          notifyAutosave();
+                        }}
                         placeholder="e.g., 4"
                       />
                     </div>

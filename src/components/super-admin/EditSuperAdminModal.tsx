@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getClientCsrfHeaders } from '@/lib/csrf';
 import type { UserProfile } from '@/types';
@@ -17,6 +17,11 @@ export default function EditSuperAdminModal({ admin, onClose, onSaved }: Props) 
   const [status, setStatus] = useState(admin.status || 'active');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const autosaveFormRef = useRef<HTMLFormElement>(null);
+
+  const notifyAutosave = () => {
+    autosaveFormRef.current?.dispatchEvent(new Event('input', { bubbles: true }));
+  };
 
   const save = async () => {
     setLoading(true);
@@ -40,6 +45,8 @@ export default function EditSuperAdminModal({ admin, onClose, onSaved }: Props) 
         throw new Error(err.error || 'Failed to update');
       }
 
+      autosaveFormRef.current?.requestSubmit();
+      autosaveFormRef.current?.reset();
       onSaved();
     } catch (e: unknown) {
       console.error('Error updating sysadmin:', e);
@@ -56,19 +63,77 @@ export default function EditSuperAdminModal({ admin, onClose, onSaved }: Props) 
 
         {error && <div className="text-red-600 mb-2">{error}</div>}
 
+        <form
+          ref={autosaveFormRef}
+          className="hidden"
+          data-autosave-mode="draft"
+          data-autosave-key={`edit-super-admin-${admin.id}`}
+          onSubmit={(event) => event.preventDefault()}
+        >
+          <input
+            type="hidden"
+            name="super_admin_details"
+            data-autosave-field
+            value={JSON.stringify({ fullName, email, status })}
+            onChange={(event) => {
+              try {
+                const parsed: unknown = JSON.parse(event.target.value);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                  throw new Error('Invalid saved super-admin details.');
+                }
+                const draft = parsed as Record<string, unknown>;
+                if (
+                  typeof draft.fullName !== 'string' ||
+                  typeof draft.email !== 'string' ||
+                  (draft.status !== 'active' && draft.status !== 'disabled')
+                ) {
+                  throw new Error('Invalid saved super-admin details.');
+                }
+                setFullName(draft.fullName);
+                setEmail(draft.email);
+                setStatus(draft.status);
+              } catch (error) {
+                console.error('Unable to restore the saved super-admin details:', error);
+                setError('The saved super-admin details could not be restored.');
+              }
+            }}
+          />
+        </form>
+
         <label className="block mb-2">
           <div className="text-sm">Full name</div>
-          <input className="input w-full" value={fullName} onChange={(e) => setFullName(e.target.value)} />
+          <input
+            className="input w-full"
+            value={fullName}
+            onChange={(e) => {
+              setFullName(e.target.value);
+              notifyAutosave();
+            }}
+          />
         </label>
 
         <label className="block mb-2">
           <div className="text-sm">Email</div>
-          <input className="input w-full" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input
+            className="input w-full"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              notifyAutosave();
+            }}
+          />
         </label>
 
         <label className="block mb-4">
           <div className="text-sm">Status</div>
-          <select className="input w-full" value={status} onChange={(e) => setStatus(e.target.value as 'active' | 'disabled')}>
+          <select
+            className="input w-full"
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value as 'active' | 'disabled');
+              notifyAutosave();
+            }}
+          >
             <option value="active">active</option>
             <option value="disabled">disabled</option>
           </select>

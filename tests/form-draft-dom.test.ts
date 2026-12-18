@@ -51,4 +51,35 @@ describe('form draft DOM helpers', () => {
     expect(inputEvents).toBe(1)
     expect(changeEvents).toBe(3)
   })
+
+  it('preserves serialized React form state through a hidden autosave field', () => {
+    const formState = {
+      name: 'Adeiso Meth',
+      education_levels: ['JHS', 'SHS'],
+      stream_type: 'double',
+    }
+    const form = document.createElement('form')
+    const input = document.createElement('input')
+    input.type = 'hidden'
+    input.name = 'school_form_data'
+    input.setAttribute('data-autosave-field', '')
+    input.value = JSON.stringify(formState)
+    form.append(input)
+
+    const serialized = serializeForm(form)
+    const restoredForm = document.createElement('form')
+    const restoredInput = document.createElement('input')
+    restoredInput.type = 'hidden'
+    restoredInput.name = 'school_form_data'
+    restoredInput.setAttribute('data-autosave-field', '')
+    restoredForm.append(restoredInput)
+
+    let restoredState: unknown
+    restoredInput.addEventListener('change', () => {
+      restoredState = JSON.parse(restoredInput.value)
+    })
+    restoreForm(restoredForm, serialized)
+
+    expect(restoredState).toEqual(formState)
+  })
 })

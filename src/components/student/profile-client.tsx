@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -32,8 +32,13 @@ export function ProfileClient({ student }: ProfileClientProps) {
     requestedName: '',
     reason: '',
   })
+  const autosaveFormRef = useRef<HTMLFormElement>(null)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  const notifyAutosave = () => {
+    autosaveFormRef.current?.dispatchEvent(new Event('input', { bubbles: true }))
+  }
 
   const handleSubmitRequest = async () => {
     if (!requestType) return
@@ -51,6 +56,8 @@ export function ProfileClient({ student }: ProfileClientProps) {
 
       if (result.success) {
         setMessage({ type: 'success', text: 'Your request has been submitted for approval.' })
+        autosaveFormRef.current?.requestSubmit()
+        autosaveFormRef.current?.reset()
         setFormData({ requestedName: '', reason: '' })
         setRequestType(null)
         setIsRequestingChange(false)
@@ -63,6 +70,10 @@ export function ProfileClient({ student }: ProfileClientProps) {
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleManualSubmit = () => {
+    void handleSubmitRequest()
   }
 
   const initials = student.full_name
@@ -86,6 +97,49 @@ export function ProfileClient({ student }: ProfileClientProps) {
         </div>
       )}
 
+      <form
+        ref={autosaveFormRef}
+        className="hidden"
+        data-autosave-mode="draft"
+        data-autosave-key="profile-update-request"
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <input
+          type="hidden"
+          name="profile_update_request"
+          data-autosave-field
+          value={JSON.stringify({ requestType, formData })}
+          onChange={(event) => {
+            try {
+              const parsed: unknown = JSON.parse(event.target.value)
+              if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new Error('Invalid saved profile update request.')
+              }
+              const draft = parsed as Record<string, unknown>
+              const draftFormData = draft.formData
+              if (
+                (draft.requestType !== null && draft.requestType !== 'name' && draft.requestType !== 'photo') ||
+                !draftFormData ||
+                typeof draftFormData !== 'object' ||
+                Array.isArray(draftFormData)
+              ) {
+                throw new Error('Invalid saved profile update request.')
+              }
+              const values = draftFormData as Record<string, unknown>
+              if (typeof values.requestedName !== 'string' || typeof values.reason !== 'string') {
+                throw new Error('Invalid saved profile update request.')
+              }
+              setRequestType(draft.requestType)
+              setIsRequestingChange(draft.requestType !== null)
+              setFormData({ requestedName: values.requestedName, reason: values.reason })
+            } catch (error) {
+              console.error('Unable to restore the saved profile update request:', error)
+              setMessage({ type: 'error', text: 'The saved profile update request could not be restored.' })
+            }
+          }}
+        />
+      </form>
+
       <Card>
         <CardHeader>
           <CardTitle>Profile Photo</CardTitle>
@@ -102,6 +156,7 @@ export function ProfileClient({ student }: ProfileClientProps) {
               onClick={() => {
                 setRequestType('photo')
                 setIsRequestingChange(true)
+                notifyAutosave()
               }}
             >
               Request Photo Update
@@ -162,6 +217,7 @@ export function ProfileClient({ student }: ProfileClientProps) {
               onClick={() => {
                 setRequestType('name')
                 setIsRequestingChange(true)
+                notifyAutosave()
               }}
             >
               Request Name Correction
@@ -187,7 +243,10 @@ export function ProfileClient({ student }: ProfileClientProps) {
                 <Input
                   id="requestedName"
                   value={formData.requestedName}
-                  onChange={(e) => setFormData({ ...formData, requestedName: e.target.value })}
+                  onChange={(e) => {
+                    setFormData({ ...formData, requestedName: e.target.value })
+                    notifyAutosave()
+                  }}
                   placeholder="Enter the correct name"
                   className="bg-white"
                 />
@@ -198,14 +257,17 @@ export function ProfileClient({ student }: ProfileClientProps) {
               <Textarea
                 id="reason"
                 value={formData.reason}
-                onChange={(e) => setFormData({ ...formData, reason: e.target.value })}
+                onChange={(e) => {
+                  setFormData({ ...formData, reason: e.target.value })
+                  notifyAutosave()
+                }}
                 placeholder="Explain why this change is needed"
                 rows={3}
                 className="bg-white"
               />
             </div>
             <div className="flex gap-3">
-              <Button onClick={handleSubmitRequest} disabled={loading || (requestType === 'name' && !formData.requestedName) || !formData.reason}>
+              <Button type="button" onClick={handleManualSubmit} disabled={loading || (requestType === 'name' && !formData.requestedName) || !formData.reason}>
                 {loading ? 'Submitting...' : 'Submit Request'}
               </Button>
               <Button
@@ -215,6 +277,7 @@ export function ProfileClient({ student }: ProfileClientProps) {
                   setRequestType(null)
                   setFormData({ requestedName: '', reason: '' })
                   setMessage(null)
+                  notifyAutosave()
                 }}
                 disabled={loading}
               >

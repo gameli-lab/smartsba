@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { GlobalHeader } from "@/components/layout/global-header";
@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/components/providers/theme-provider";
 import { SessionTimeoutProvider } from "@/components/providers/session-timeout-provider";
 import { OnlineStatusProvider } from "@/components/providers/online-status-provider";
 import { FormAutosaveProvider } from "@/components/providers/form-autosave-provider";
+import { PwaServiceWorker } from "@/components/providers/pwa-service-worker";
 import { getSessionTimeoutMinutes } from "@/lib/session-timeout";
 
 export const dynamic = 'force-dynamic'
@@ -25,6 +26,18 @@ export const metadata: Metadata = {
   title: "SmartSBA - School-Based Assessment System",
   description:
     "Modern school assessment system for managing student grades, tracking progress, and generating comprehensive reports.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "SmartSBA",
+  },
+  icons: {
+    apple: "/icons/smartsba-192.png",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#1d4ed8",
 };
 
 export default async function RootLayout({
@@ -53,6 +66,7 @@ export default async function RootLayout({
           }}
         />
         <OnlineStatusProvider>
+          <PwaServiceWorker />
           <ThemeProvider>
             <SessionTimeoutProvider timeoutMinutes={sessionTimeoutMinutes}>
               <GlobalHeader />

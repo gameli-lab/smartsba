@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -34,6 +34,11 @@ export function LinkParentDialog({ parents, students }: Props) {
   const [relationship, setRelationship] = useState('Guardian')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const autosaveFormRef = useRef<HTMLFormElement>(null)
+
+  const notifyAutosave = () => {
+    autosaveFormRef.current?.dispatchEvent(new Event('input', { bubbles: true }))
+  }
 
   const onSubmit = async () => {
     setIsSubmitting(true)
@@ -52,6 +57,8 @@ export function LinkParentDialog({ parents, students }: Props) {
       return
     }
 
+    autosaveFormRef.current?.requestSubmit()
+    autosaveFormRef.current?.reset()
     setOpen(false)
     setParentId('')
     setStudentId('')
@@ -70,10 +77,56 @@ export function LinkParentDialog({ parents, students }: Props) {
           <DialogDescription>Attach an existing parent account to a ward.</DialogDescription>
         </DialogHeader>
 
+        <form
+          ref={autosaveFormRef}
+          className="hidden"
+          data-autosave-mode="draft"
+          data-autosave-key="link-existing-parent"
+          onSubmit={(event) => event.preventDefault()}
+        >
+          <input
+            type="hidden"
+            name="parent_link"
+            data-autosave-field
+            value={JSON.stringify({ parentId, studentId, relationship })}
+            onChange={(event) => {
+              try {
+                const parsed: unknown = JSON.parse(event.target.value)
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                  throw new Error('Invalid saved parent link.')
+                }
+                const draft = parsed as Record<string, unknown>
+                if (
+                  typeof draft.parentId !== 'string' ||
+                  typeof draft.studentId !== 'string' ||
+                  typeof draft.relationship !== 'string' ||
+                  (draft.parentId && !parents.some((parent) => parent.id === draft.parentId)) ||
+                  (draft.studentId && !students.some((student) => student.id === draft.studentId))
+                ) {
+                  throw new Error('The saved parent link references an unavailable record.')
+                }
+                setParentId(draft.parentId)
+                setStudentId(draft.studentId)
+                setRelationship(draft.relationship)
+                setError(null)
+              } catch (error) {
+                console.error('Unable to restore the saved parent link:', error)
+                setError('The saved parent link could not be restored.')
+              }
+            }}
+          />
+        </form>
+
         <div className="space-y-4">
           <div className="space-y-2">
             <Label>Parent</Label>
-            <Select value={parentId} onValueChange={setParentId}>
+            <Select
+              value={parentId}
+              onValueChange={(nextParentId) => {
+                setParentId(nextParentId)
+                notifyAutosave()
+              }}
+            >
               <SelectTrigger>
                 <SelectValue placeholder="Select parent" />
               </SelectTrigger>
@@ -89,7 +142,13 @@ export function LinkParentDialog({ parents, students }: Props) {
 
           <div className="space-y-2">
             <Label>Ward</Label>
-            <Select value={studentId} onValueChange={setStudentId}>
+            <Select
+              value={studentId}
+              onValueChange={(nextStudentId) => {
+                setStudentId(nextStudentId)
+                notifyAutosave()
+              }}
+            >
               <SelectTrigger>
                 <SelectValue placeholder="Select ward" />
               </SelectTrigger>
@@ -105,7 +164,13 @@ export function LinkParentDialog({ parents, students }: Props) {
 
           <div className="space-y-2">
             <Label>Relationship</Label>
-            <Input value={relationship} onChange={(e) => setRelationship(e.target.value)} />
+            <Input
+              value={relationship}
+              onChange={(e) => {
+                setRelationship(e.target.value)
+                notifyAutosave()
+              }}
+            />
           </div>
 
           {error && <p className="text-sm text-red-600">{error}</p>}

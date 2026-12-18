@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -25,8 +25,13 @@ export function AssignClassTeacher({ classId, currentTeacherId, teachers }: Prop
   const [value, setValue] = useState(currentTeacherId || '')
   const [error, setError] = useState<string | null>(null)
   const [isPending, startTransition] = useTransition()
+  const autosaveFormRef = useRef<HTMLFormElement>(null)
 
   const activeTeachers = teachers.filter((t) => t.is_active)
+
+  const notifyAutosave = () => {
+    autosaveFormRef.current?.dispatchEvent(new Event('input', { bubbles: true }))
+  }
 
   const handleSave = () => {
     setError(null)
@@ -36,6 +41,8 @@ export function AssignClassTeacher({ classId, currentTeacherId, teachers }: Prop
         setError(result.error || 'Failed to set class teacher')
         return
       }
+      autosaveFormRef.current?.requestSubmit()
+      autosaveFormRef.current?.reset()
       router.refresh()
     })
   }
@@ -44,12 +51,49 @@ export function AssignClassTeacher({ classId, currentTeacherId, teachers }: Prop
 
   return (
     <div className="space-y-2">
+      <form
+        ref={autosaveFormRef}
+        className="hidden"
+        data-autosave-mode="draft"
+        data-autosave-key={`assign-class-teacher-${classId}`}
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <input
+          type="hidden"
+          name="class_teacher_assignment"
+          data-autosave-field
+          value={JSON.stringify({ teacherId: value })}
+          onChange={(event) => {
+            try {
+              const parsed: unknown = JSON.parse(event.target.value)
+              if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new Error('Invalid saved class teacher assignment.')
+              }
+              const teacherId = (parsed as Record<string, unknown>).teacherId
+              if (typeof teacherId !== 'string') {
+                throw new Error('Invalid saved class teacher assignment.')
+              }
+              setValue(teacherId)
+            } catch (error) {
+              console.error('Unable to restore the saved class teacher assignment:', error)
+              setError('The saved class teacher assignment could not be restored.')
+            }
+          }}
+        />
+      </form>
       {activeTeachers.length === 0 ? (
         <p className="text-xs text-gray-500">No active teachers available to assign.</p>
       ) : (
         <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-center">
           <div className="w-full sm:w-64">
-            <Select value={value} onValueChange={setValue} disabled={isPending}>
+            <Select
+              value={value}
+              onValueChange={(nextValue) => {
+                setValue(nextValue)
+                notifyAutosave()
+              }}
+              disabled={isPending}
+            >
               <SelectTrigger>
                 <SelectValue placeholder="Select class teacher" />
               </SelectTrigger>
