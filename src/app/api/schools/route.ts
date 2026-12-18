@@ -84,15 +84,21 @@ function validateSchoolPayload(payload: CreateSchoolBody): string | null {
 function getSchoolInsertErrorMessage(error: { code?: string; message?: string }): string {
   switch (error.code) {
     case '42703':
-      return 'The database is missing the current school fields. Apply migration 033_school_academics_and_subject_configuration.sql, then retry.'
+      return "The database reports a missing school column. Verify the migration that adds it was applied to the Supabase project configured by NEXT_PUBLIC_SUPABASE_URL."
     case 'PGRST204': {
       const missingColumn = error.message?.match(
         /Could not find the '([^']+)' column of '([^']+)' in the schema cache/
       )
+      const missingColumnName = missingColumn?.[1]
       const missingField = missingColumn
-        ? `Column "${missingColumn[1]}" on table "${missingColumn[2]}" is missing from the API schema cache.`
+        ? `Column "${missingColumnName}" on table "${missingColumn[2]}" is missing from the API schema cache.`
         : 'A field is missing from the API schema cache.'
-      return `${missingField} Verify the app's NEXT_PUBLIC_SUPABASE_URL points to the same project where migration 033_school_academics_and_subject_configuration.sql was applied. If it does, run \`NOTIFY pgrst, 'reload schema';\` in that project's SQL Editor, then retry.`
+      const migrationHint = missingColumnName === 'status'
+        ? 'Apply migration 007_add_school_status.sql if needed.'
+        : ['education_levels', 'stream_type', 'stream_count'].includes(missingColumnName || '')
+          ? 'Apply migration 033_school_academics_and_subject_configuration.sql if needed.'
+          : 'Verify the migration that adds this column has been applied.'
+      return `${missingField} ${migrationHint} Confirm the app's NEXT_PUBLIC_SUPABASE_URL points to that project, then run \`NOTIFY pgrst, 'reload schema';\` in its SQL Editor and retry.`
     }
     case '23514':
       return 'The school settings violate a database constraint. Check the education levels and stream configuration.'
