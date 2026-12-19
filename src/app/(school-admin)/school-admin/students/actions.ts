@@ -713,15 +713,19 @@ export async function deleteStudent(studentId: string) {
 export async function deleteStudents(studentIds: string[]): Promise<{
   success: boolean
   deleted: string[]
+  unavailable: string[]
   failed: Array<{ id: string; admissionNumber?: string; error: string }>
   error?: string
 }> {
+  const deleted: string[] = []
+  const unavailable: string[] = []
+  const failed: Array<{ id: string; admissionNumber?: string; error: string }> = []
   try {
     const { user, profile } = await requireSchoolAdmin()
     const schoolId = profile.school_id
     const ids = [...new Set(studentIds.filter((id) => typeof id === 'string' && id.trim()))]
-    if (ids.length === 0) return { success: false, deleted: [], failed: [], error: 'Select at least one student' }
-    if (ids.length > 500) return { success: false, deleted: [], failed: [], error: 'Delete up to 500 students at a time' }
+    if (ids.length === 0) return { success: false, deleted, unavailable, failed, error: 'Select at least one student' }
+    if (ids.length > 25) return { success: false, deleted, unavailable, failed, error: 'Delete up to 25 students per request' }
 
     const adminSupabase = createAdminSupabaseClient()
     const { data: rows, error: lookupError } = await adminSupabase
@@ -732,21 +736,23 @@ export async function deleteStudents(studentIds: string[]): Promise<{
 
     if (lookupError) {
       console.error('Error loading students for bulk deletion:', lookupError)
-      return { success: false, deleted: [], failed: [], error: 'Unable to load selected students' }
+      return { success: false, deleted, unavailable, failed, error: 'Unable to load selected students' }
     }
 
     const students = (rows || []) as Array<Pick<Student, 'id' | 'school_id' | 'user_id' | 'admission_number'>>
-    if (students.length !== ids.length) {
-      return { success: false, deleted: [], failed: [], error: 'Some selected students were not found in this school. Refresh the list and select them again.' }
-    }
-
-    const deleted: string[] = []
-    const failed: Array<{ id: string; admissionNumber?: string; error: string }> = []
+    const foundIds = new Set(students.map((student) => student.id))
+    unavailable.push(...ids.filter((id) => !foundIds.has(id)))
     for (const student of students) {
-      const { error } = await adminSupabase.auth.admin.deleteUser(student.user_id)
+      let error: { message?: string } | null = null
+      try {
+        const result = await adminSupabase.auth.admin.deleteUser(student.user_id)
+        error = result.error
+      } catch (deleteError) {
+        error = { message: deleteError instanceof Error ? deleteError.message : 'The request failed before the result was confirmed' }
+      }
       if (error) {
         console.error(`Error deleting student ${student.id}:`, error)
-        failed.push({ id: student.id, admissionNumber: student.admission_number, error: error.message || 'Failed to delete student' })
+        failed.push({ id: student.id, admissionNumber: student.admission_number, error: 'Delete failed; retry or contact support' })
         continue
       }
       deleted.push(student.id)
@@ -765,10 +771,10 @@ export async function deleteStudents(studentIds: string[]): Promise<{
       revalidatePath('/school-admin')
     }
 
-    return { success: failed.length === 0, deleted, failed }
+    return { success: failed.length === 0, deleted, unavailable, failed }
   } catch (error) {
     console.error('Error in deleteStudents:', error)
-    return { success: false, deleted: [], failed: [], error: 'An unexpected error occurred' }
+    return { success: false, deleted, unavailable, failed, error: 'Unable to continue this delete request' }
   }
 }
 

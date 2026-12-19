@@ -34,6 +34,8 @@ export function StudentsList({ students, classes }: Props) {
   const [editingStudent, setEditingStudent] = useState<StudentRow | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [bulkDeleting, setBulkDeleting] = useState(false)
+  const [bulkProgress, setBulkProgress] = useState('')
+  const [bulkNotice, setBulkNotice] = useState<{ kind: 'success' | 'warning' | 'error'; message: string; details?: string[] } | null>(null)
 
   const allSelected = students.length > 0 && students.every((student) => selectedIds.has(student.id))
 
@@ -64,25 +66,58 @@ export function StudentsList({ students, classes }: Props) {
     if (confirmationText !== 'DELETE') return
 
     setBulkDeleting(true)
+    setBulkNotice(null)
     try {
-      const response = await deleteStudents(selected.map((student) => student.id))
-      setSelectedIds((current) => {
-        const next = new Set(current)
-        response.deleted.forEach((id) => next.delete(id))
-        return next
-      })
-      if (response.error) alert(response.error)
-      else if (response.failed.length) {
-        alert(`${response.deleted.length} student${response.deleted.length === 1 ? '' : 's'} deleted. ${response.failed.length} could not be deleted: ${response.failed.map((row) => row.admissionNumber || row.id).join(', ')}`)
-      } else {
-        alert(`${response.deleted.length} student${response.deleted.length === 1 ? '' : 's'} deleted.`)
+      const ids = selected.map((student) => student.id)
+      const deleted = new Set<string>()
+      const unavailable = new Set<string>()
+      const failed: Array<{ id: string; admissionNumber?: string; error: string }> = []
+      let requestError: string | undefined
+      const batchSize = 10
+
+      for (let offset = 0; offset < ids.length; offset += batchSize) {
+        const batch = ids.slice(offset, offset + batchSize)
+        setBulkProgress(`Processing batch ${Math.floor(offset / batchSize) + 1} of ${Math.ceil(ids.length / batchSize)}…`)
+        const response = await deleteStudents(batch)
+        response.deleted.forEach((id) => deleted.add(id))
+        response.unavailable.forEach((id) => unavailable.add(id))
+        failed.push(...response.failed)
+        setSelectedIds((current) => {
+          const next = new Set(current)
+          response.deleted.forEach((id) => next.delete(id))
+          response.unavailable.forEach((id) => next.delete(id))
+          return next
+        })
+        if (response.error) {
+          requestError = response.error
+          break
+        }
       }
-      if (response.deleted.length) router.refresh()
+
+      const completedCount = deleted.size + unavailable.size + failed.length
+      if (deleted.size || unavailable.size) router.refresh()
+      if (failed.length || requestError) {
+        setBulkNotice({
+          kind: 'warning',
+          message: `${deleted.size} deleted; ${failed.length} could not be deleted${unavailable.size ? `; ${unavailable.size} were already removed or unavailable` : ''}.${requestError ? ` ${requestError}` : ''}`,
+          details: failed.map((row) => `${row.admissionNumber || row.id}: ${row.error}`),
+        })
+      } else {
+        setBulkNotice({
+          kind: unavailable.size ? 'warning' : 'success',
+          message: `${deleted.size} student${deleted.size === 1 ? '' : 's'} deleted${unavailable.size ? `; ${unavailable.size} selected record${unavailable.size === 1 ? ' was' : 's were'} already removed or unavailable` : ''}.`,
+        })
+      }
+      if (completedCount < ids.length && !requestError) {
+        setBulkNotice({ kind: 'warning', message: `Deletion stopped after ${completedCount} of ${ids.length} records. Select the remaining students and retry.` })
+      }
     } catch (error) {
       console.error('Bulk student deletion failed:', error)
-      alert('Unable to delete the selected students')
+      setBulkNotice({ kind: 'error', message: 'The delete request was interrupted. Some students may already have been deleted. Refresh the list; already removed students will be skipped if you retry.' })
+      router.refresh()
     } finally {
       setBulkDeleting(false)
+      setBulkProgress('')
     }
   }
 
@@ -124,6 +159,21 @@ export function StudentsList({ students, classes }: Props) {
           </Button>
         )}
       </div>
+      {bulkProgress && <p role="status" className="mb-3 text-sm text-muted-foreground">{bulkProgress}</p>}
+      {bulkNotice && (
+        <div
+          role={bulkNotice.kind === 'error' ? 'alert' : 'status'}
+          aria-live={bulkNotice.kind === 'error' ? 'assertive' : 'polite'}
+          className={`mb-4 rounded-md border p-3 text-sm ${bulkNotice.kind === 'success' ? 'border-green-300 bg-green-50 text-green-900' : bulkNotice.kind === 'warning' ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-red-300 bg-red-50 text-red-900'}`}
+        >
+          <p>{bulkNotice.message}</p>
+          {!!bulkNotice.details?.length && (
+            <ul className="mt-2 list-inside list-disc space-y-1">
+              {bulkNotice.details.map((detail, index) => <li key={`${index}-${detail}`}>{detail}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
