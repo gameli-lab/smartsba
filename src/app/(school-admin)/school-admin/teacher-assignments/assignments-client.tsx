@@ -19,6 +19,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Loader2, Plus, UserCog, Trash2, Edit } from 'lucide-react'
+import { ImportAssignmentsDialog } from './import-assignments-dialog'
 import { createAssignment, updateAssignment, deleteAssignment, setClassTeacher } from './actions'
 
 interface TeacherOption {
@@ -212,7 +213,9 @@ export function AssignmentsClient({ classes, subjects, teachers, assignments }: 
           <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">Teacher Assignments</h1>
           <p className="text-gray-600 dark:text-gray-300">Assign teachers to subjects and classes</p>
         </div>
-        <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); setError(null) }}>
+        <div className="flex flex-wrap gap-2">
+          <ImportAssignmentsDialog />
+          <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); setError(null) }}>
           <DialogTrigger asChild>
             <Button>
               <Plus className="mr-2 h-4 w-4" />
@@ -274,10 +277,12 @@ export function AssignmentsClient({ classes, subjects, teachers, assignments }: 
               </div>
 
               <div className="space-y-2">
-                <Label>Academic Year</Label>
+                <Label>Academic Year (e.g. 2026-2027)</Label>
                 <Input
                   placeholder="e.g., 2024-2025"
                   value={createForm.academic_year}
+                  pattern="\d{4}[-/]\d{4}"
+                  title="Use consecutive years, for example 2026-2027"
                   onChange={(e) => setCreateForm((p) => ({ ...p, academic_year: e.target.value }))}
                 />
               </div>
@@ -297,7 +302,8 @@ export function AssignmentsClient({ classes, subjects, teachers, assignments }: 
               </div>
             </div>
           </DialogContent>
-        </Dialog>
+          </Dialog>
+        </div>
       </div>
 
       <Card>
