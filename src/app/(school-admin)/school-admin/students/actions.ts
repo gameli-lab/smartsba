@@ -898,19 +898,29 @@ export async function importStudents(formData: FormData): Promise<{ success: boo
       userId?: string
       error?: string
     }
-    const authResults: AuthResult[] = await Promise.all(
-      validatedRows.map(async ({ rowIndex, payload }) => {
-        const finalEmail = payload.email || `student.${payload.admission_number}@school.local`
-        const { data: authUser, error: authError } = await adminSupabase.auth.admin.createUser({
-          email: finalEmail,
-          email_confirm: true,
+    const authResults: AuthResult[] = []
+    const authBatchSize = 10
+    for (let start = 0; start < validatedRows.length; start += authBatchSize) {
+      const batchResults = await Promise.all(
+        validatedRows.slice(start, start + authBatchSize).map(async ({ rowIndex, payload }) => {
+          const finalEmail = payload.email || `student.${payload.admission_number}@school.local`
+          try {
+            const { data: authUser, error: authError } = await adminSupabase.auth.admin.createUser({
+              email: finalEmail,
+              email_confirm: true,
+            })
+            if (authError || !authUser.user) {
+              return { rowIndex, error: authError?.message || 'Failed to create auth user' }
+            }
+            return { rowIndex, userId: authUser.user.id }
+          } catch (authException) {
+            console.error(`Student auth creation failed for import row ${rowIndex}:`, authException)
+            return { rowIndex, error: 'Auth service request failed' }
+          }
         })
-        if (authError || !authUser.user) {
-          return { rowIndex, error: authError?.message || 'Failed to create auth user' }
-        }
-        return { rowIndex, userId: authUser.user.id }
-      })
-    )
+      )
+      authResults.push(...batchResults)
+    }
 
     // Track auth failures
     authResults.forEach((result) => {

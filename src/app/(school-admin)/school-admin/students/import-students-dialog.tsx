@@ -43,6 +43,7 @@ export function ImportStudentsDialog({ classes }: Props) {
   const [isDownloading, setIsDownloading] = useState(false)
   const [isImporting, setIsImporting] = useState(false)
   const [isParsingPreview, setIsParsingPreview] = useState(false)
+  const [importProgress, setImportProgress] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [imported, setImported] = useState<number | null>(null)
   const [failures, setFailures] = useState<ImportFailure[]>([])
@@ -53,7 +54,8 @@ export function ImportStudentsDialog({ classes }: Props) {
     setError(null)
     setImported(null)
     setFailures([])
-     setPreviewRows([])
+    setImportProgress('')
+    setPreviewRows([])
   }
 
   const handleDownloadTemplate = async () => {
@@ -86,6 +88,7 @@ export function ImportStudentsDialog({ classes }: Props) {
     setError(null)
     setImported(null)
     setFailures([])
+    setImportProgress('')
     setPreviewRows([])
     setFile(nextFile)
 
@@ -160,24 +163,79 @@ export function ImportStudentsDialog({ classes }: Props) {
       return
     }
 
-    const formData = new FormData()
-    formData.append('file', file)
-
     setIsImporting(true)
-    const result = await importStudents(formData)
-    setIsImporting(false)
+    setImportProgress('Reading workbook…')
+    let totalImported = 0
+    const allFailures: ImportFailure[] = []
+    try {
+      const sourceWorkbook = new ExcelJS.Workbook()
+      await sourceWorkbook.xlsx.load(await file.arrayBuffer())
+      const sourceSheet = sourceWorkbook.worksheets[0]
+      if (!sourceSheet) {
+        setError('Excel file is empty or invalid')
+        return
+      }
 
-    if (!result.success || !result.result) {
-      setError(result.error || 'Failed to import students')
-      return
+      const dataRowCount = Math.max(0, sourceSheet.rowCount - 1)
+      const batchSize = 25
+      const batchCount = Math.max(1, Math.ceil(dataRowCount / batchSize))
+      for (let batchIndex = 0; batchIndex < batchCount; batchIndex += 1) {
+        setImportProgress(`Importing batch ${batchIndex + 1} of ${batchCount}…`)
+        const partWorkbook = new ExcelJS.Workbook()
+        const partSheet = partWorkbook.addWorksheet('Students')
+        const startRow = batchIndex * batchSize + 2
+        const endRow = Math.min(startRow + batchSize - 1, sourceSheet.rowCount)
+
+        for (let column = 1; column <= sourceSheet.columnCount; column += 1) {
+          partSheet.getCell(1, column).value = sourceSheet.getCell(1, column).value
+        }
+        for (let sourceRow = startRow; sourceRow <= endRow; sourceRow += 1) {
+          for (let column = 1; column <= sourceSheet.columnCount; column += 1) {
+            partSheet.getCell(sourceRow - startRow + 2, column).value = sourceSheet.getCell(sourceRow, column).value
+          }
+        }
+
+        const bytes = new Uint8Array(await partWorkbook.xlsx.writeBuffer())
+        const partFile = new File([bytes], `students-import-batch-${batchIndex + 1}.xlsx`, {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        })
+        const formData = new FormData()
+        formData.append('file', partFile)
+        const result = await importStudents(formData)
+
+        if (!result.success || !result.result) {
+          setImported(totalImported)
+          setFailures(allFailures)
+          setError(`${result.error || 'Import stopped unexpectedly'} ${totalImported} students were imported before it stopped. You can retry the remaining rows after checking the student list.`)
+          return
+        }
+
+        totalImported += result.result.imported
+        allFailures.push(...result.result.failed.map((failure) => ({
+          ...failure,
+          row: startRow + failure.row - 2,
+        })))
+      }
+
+      setImported(totalImported)
+      setFailures(allFailures)
+    } catch (importError) {
+      console.error('Student import failed:', importError)
+      setImported(totalImported)
+      setFailures(allFailures)
+      setError(`The import request was interrupted. ${totalImported} students were confirmed imported. Refresh the student list before retrying to avoid duplicate records.`)
+    } finally {
+      setIsImporting(false)
+      setImportProgress('')
     }
-
-    setImported(result.result.imported)
-    setFailures(result.result.failed)
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) reset() }}>
+    <Dialog open={open} onOpenChange={(next) => {
+      if (!next && isImporting) return
+      setOpen(next)
+      if (!next) reset()
+    }}>
       <DialogTrigger asChild>
         <Button variant="outline" className="w-full sm:w-auto">
           <Upload className="h-4 w-4 sm:mr-2" />
@@ -217,6 +275,7 @@ export function ImportStudentsDialog({ classes }: Props) {
                 id="file"
                 type="file"
                 accept=".xlsx"
+                disabled={isImporting || isParsingPreview}
                 onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
               />
               <p className="text-xs text-gray-500">Max size: 5MB. Only .xlsx files.</p>
@@ -274,11 +333,12 @@ export function ImportStudentsDialog({ classes }: Props) {
                 Import Students
               </Button>
             </div>
+            {importProgress && <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{importProgress}</p>}
           </form>
 
           {imported !== null && (
             <div className="space-y-3">
-              <div className="flex items-center gap-2 text-green-700 font-medium">
+              <div role="status" aria-live="polite" className="flex items-center gap-2 text-green-700 font-medium">
                 <CheckCircle className="h-5 w-5" />
                 {imported} student{imported === 1 ? '' : 's'} imported successfully
               </div>
