@@ -14,7 +14,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Edit, Eye, Power, Trash2 } from 'lucide-react'
-import { toggleStudentStatus, deleteStudent } from './actions'
+import { toggleStudentStatus, deleteStudent, deleteStudents } from './actions'
 import { EditStudentDialog } from '@/app/(school-admin)/school-admin/students/edit-student-dialog'
 import type { Student, UserProfile, Class } from '@/types'
 
@@ -32,6 +32,59 @@ export function StudentsList({ students, classes }: Props) {
   const router = useRouter()
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const [editingStudent, setEditingStudent] = useState<StudentRow | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkDeleting, setBulkDeleting] = useState(false)
+
+  const allSelected = students.length > 0 && students.every((student) => selectedIds.has(student.id))
+
+  const toggleSelected = (id: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const toggleAllSelected = () => {
+    setSelectedIds((current) => {
+      const next = new Set(current)
+      if (allSelected) students.forEach((student) => next.delete(student.id))
+      else students.forEach((student) => next.add(student.id))
+      return next
+    })
+  }
+
+  const handleBulkDelete = async () => {
+    const selected = students.filter((student) => selectedIds.has(student.id))
+    if (!selected.length || bulkDeleting) return
+    const confirmed = confirm(`Permanently delete ${selected.length} selected student${selected.length === 1 ? '' : 's'}? This cannot be undone.`)
+    if (!confirmed) return
+    const confirmationText = prompt(`Type DELETE to permanently remove ${selected.length} selected student${selected.length === 1 ? '' : 's'}.`)
+    if (confirmationText !== 'DELETE') return
+
+    setBulkDeleting(true)
+    try {
+      const response = await deleteStudents(selected.map((student) => student.id))
+      setSelectedIds((current) => {
+        const next = new Set(current)
+        response.deleted.forEach((id) => next.delete(id))
+        return next
+      })
+      if (response.error) alert(response.error)
+      else if (response.failed.length) {
+        alert(`${response.deleted.length} student${response.deleted.length === 1 ? '' : 's'} deleted. ${response.failed.length} could not be deleted: ${response.failed.map((row) => row.admissionNumber || row.id).join(', ')}`)
+      } else {
+        alert(`${response.deleted.length} student${response.deleted.length === 1 ? '' : 's'} deleted.`)
+      }
+      if (response.deleted.length) router.refresh()
+    } catch (error) {
+      console.error('Bulk student deletion failed:', error)
+      alert('Unable to delete the selected students')
+    } finally {
+      setBulkDeleting(false)
+    }
+  }
 
   const handleToggle = async (id: string, current: boolean) => {
     const action = current ? 'deactivate' : 'activate'
@@ -60,10 +113,30 @@ export function StudentsList({ students, classes }: Props) {
 
   return (
     <>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3" aria-live="polite">
+        <p className="text-sm text-muted-foreground">
+          {selectedIds.size ? `${students.filter((student) => selectedIds.has(student.id)).length} selected from this list` : 'Select students to delete multiple records'}
+        </p>
+        {selectedIds.size > 0 && (
+          <Button type="button" variant="destructive" onClick={() => void handleBulkDelete()} disabled={bulkDeleting}>
+            <Trash2 className="mr-2 h-4 w-4" />
+            {bulkDeleting ? 'Deleting…' : `Delete selected (${students.filter((student) => selectedIds.has(student.id)).length})`}
+          </Button>
+        )}
+      </div>
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead>
+                <input
+                  type="checkbox"
+                  aria-label="Select all students in this list"
+                  checked={allSelected}
+                  onChange={toggleAllSelected}
+                  disabled={bulkDeleting}
+                />
+              </TableHead>
               <TableHead>Name</TableHead>
               <TableHead>Admission #</TableHead>
               <TableHead>Class</TableHead>
@@ -76,6 +149,15 @@ export function StudentsList({ students, classes }: Props) {
           <TableBody>
             {students.map((student) => (
               <TableRow key={student.id}>
+                <TableCell>
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${student.user_profile?.full_name || student.admission_number}`}
+                    checked={selectedIds.has(student.id)}
+                    onChange={() => toggleSelected(student.id)}
+                    disabled={bulkDeleting}
+                  />
+                </TableCell>
                 <TableCell className="font-medium">
                   {student.user_profile?.full_name || 'Unnamed student'}
                   <div className="text-xs text-gray-500">{student.user_profile?.email || 'No email available'}</div>

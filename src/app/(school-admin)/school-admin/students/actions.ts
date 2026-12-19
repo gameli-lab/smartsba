@@ -710,6 +710,68 @@ export async function deleteStudent(studentId: string) {
   }
 }
 
+export async function deleteStudents(studentIds: string[]): Promise<{
+  success: boolean
+  deleted: string[]
+  failed: Array<{ id: string; admissionNumber?: string; error: string }>
+  error?: string
+}> {
+  try {
+    const { user, profile } = await requireSchoolAdmin()
+    const schoolId = profile.school_id
+    const ids = [...new Set(studentIds.filter((id) => typeof id === 'string' && id.trim()))]
+    if (ids.length === 0) return { success: false, deleted: [], failed: [], error: 'Select at least one student' }
+    if (ids.length > 500) return { success: false, deleted: [], failed: [], error: 'Delete up to 500 students at a time' }
+
+    const adminSupabase = createAdminSupabaseClient()
+    const { data: rows, error: lookupError } = await adminSupabase
+      .from('students')
+      .select('id, school_id, user_id, admission_number')
+      .in('id', ids)
+      .eq('school_id', schoolId)
+
+    if (lookupError) {
+      console.error('Error loading students for bulk deletion:', lookupError)
+      return { success: false, deleted: [], failed: [], error: 'Unable to load selected students' }
+    }
+
+    const students = (rows || []) as Array<Pick<Student, 'id' | 'school_id' | 'user_id' | 'admission_number'>>
+    if (students.length !== ids.length) {
+      return { success: false, deleted: [], failed: [], error: 'Some selected students were not found in this school. Refresh the list and select them again.' }
+    }
+
+    const deleted: string[] = []
+    const failed: Array<{ id: string; admissionNumber?: string; error: string }> = []
+    for (const student of students) {
+      const { error } = await adminSupabase.auth.admin.deleteUser(student.user_id)
+      if (error) {
+        console.error(`Error deleting student ${student.id}:`, error)
+        failed.push({ id: student.id, admissionNumber: student.admission_number, error: error.message || 'Failed to delete student' })
+        continue
+      }
+      deleted.push(student.id)
+      await logAssumptionAwareAudit(adminSupabase, user.id, 'student_deleted', 'student', student.id, {
+        schoolId,
+        admissionNumber: student.admission_number,
+        bulkDelete: true,
+      })
+    }
+
+    if (deleted.length) {
+      revalidatePath('/school-admin/students')
+      revalidatePath('/school-admin/parents')
+      revalidatePath('/school-admin/grading-promotion')
+      revalidatePath('/school-admin/reports')
+      revalidatePath('/school-admin')
+    }
+
+    return { success: failed.length === 0, deleted, failed }
+  } catch (error) {
+    console.error('Error in deleteStudents:', error)
+    return { success: false, deleted: [], failed: [], error: 'An unexpected error occurred' }
+  }
+}
+
 export async function importStudents(formData: FormData): Promise<{ success: boolean; result?: ImportResult; error?: string }> {
   try {
     const { user, profile } = await requireSchoolAdmin()
